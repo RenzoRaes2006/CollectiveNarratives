@@ -263,16 +263,17 @@ public class DesktopTestRig : MonoBehaviour
     }
     void ToggleDoor(VRDoor door)
     {
-        if (door.Locked) { Say(door.name + " zit op slot"); return; }
+        if (door.Locked) { door.TryOpenLocked(); return; }
         if (Mathf.Abs(door.OpenAngle) > 5f) { door.SwingTo(0f, 120f); return; }
-        // Open van de speler weg.
-        Transform t = door.transform;
-        Vector3 hinge = t.position;
-        Vector3 center = Story.Center(t.gameObject);
-        Vector3 up = t.parent != null ? t.parent.up : Vector3.up;
-        Vector3 a = hinge + Quaternion.AngleAxis(90f, up) * (center - hinge);
-        Vector3 b = hinge + Quaternion.AngleAxis(-90f, up) * (center - hinge);
+        // Open van de speler weg. De deur zelf rekent uit waar hij komt te staan: gespiegelde deuren
+        // (negatieve schaal) draaien in de wereld de andere kant op en zwaaiden anders tegen de speler aan.
+        Vector3 a = door.WorldCenterAt(90f);
+        Vector3 b = door.WorldCenterAt(-90f);
         float sign = Vector3.Distance(a, cam.position) > Vector3.Distance(b, cam.position) ? 1f : -1f;
+        // Kan hij die kant amper open (muur of meubel), dan de andere kant.
+        float room = sign > 0f ? door.MaxAngle : -door.MinAngle;
+        float other = sign > 0f ? -door.MinAngle : door.MaxAngle;
+        if (room < 45f && other > room) sign = -sign;
         door.SwingTo(sign * 90f, 120f);
     }
 

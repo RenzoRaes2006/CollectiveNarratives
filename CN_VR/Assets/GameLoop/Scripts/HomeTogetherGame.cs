@@ -39,6 +39,8 @@ public class HomeTogetherGame : MonoBehaviour
         public string note = "StickyNote_Fridge";
         public string flashlight = "Flashlight Grabbable";
         public string backDoor = "Exterior_Door (1)";
+        [Tooltip("De voordeur: blijft het hele verhaal op slot.")]
+        public string frontDoor = "Exterior_Door";
         public string cellarDoor = "Door_3B";
         public string fuseBox = "Shield Metall";
         public string attic = "RoofFloor (2)";
@@ -420,6 +422,15 @@ public class HomeTogetherGame : MonoBehaviour
         cellarDoor = cellarObj != null ? Story.MakeDoor(cellarObj) : NearestDoor(P.cellarDoor, 2.5f, backDoor);
         if (cellarDoor == backDoor) cellarDoor = null;
         if (cellarDoor != null) cellarDoor.Locked = true;
+
+        // Voordeur: altijd op slot (Kevin mag niet naar buiten via de voorkant).
+        var frontObj = Named(Names.frontDoor, P.tree);
+        var frontDoor = frontObj != null ? Story.MakeDoor(frontObj) : null;
+        if (frontDoor != null && frontDoor != backDoor && frontDoor != cellarDoor) frontDoor.Locked = true;
+        else Debug.LogWarning("[Home Together] Voordeur '" + Names.frontDoor + "' niet gevonden: die gaat niet op slot.");
+
+        // Probeert Kevin een deur op slot te openen, dan hoor je het slot rammelen (in plaats van tekst).
+        VRDoor.PlayLockedSound = (door, at) => StorySounds.Play("locked", at, 0.8f);
 
         // De inbreker staat nog niet klaar: zijn eigen loopscript gaat uit, wij sturen hem.
         rob = Named(Names.burglar, P.tree);

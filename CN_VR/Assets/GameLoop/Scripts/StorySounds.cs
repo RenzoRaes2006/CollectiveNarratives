@@ -145,6 +145,28 @@ public static class StorySounds
                 }
                 break;
 
+            case "locked": // klink rammelt tegen het slot: drie korte metalen tikken
+            {
+                float[] hits = { 0f, 0.13f, 0.24f };
+                d = Buf(0.5f);
+                for (int i = 0; i < d.Length; i++)
+                {
+                    float t = (float)i / Rate;
+                    float v = 0f;
+                    foreach (float h in hits)
+                    {
+                        if (t < h) continue;
+                        float a = t - h;
+                        v += 0.5f * Mathf.Sin(Tau * 1850f * a) * Mathf.Exp(-a * 90f)
+                           + 0.3f * Mathf.Sin(Tau * 2730f * a) * Mathf.Exp(-a * 120f)
+                           + 0.5f * Mathf.Sin(Tau * 140f * a) * Mathf.Exp(-a * 45f)
+                           + 0.4f * N() * Mathf.Exp(-a * 400f);
+                    }
+                    d[i] = 0.8f * v;
+                }
+                break;
+            }
+
             case "clunk": // stroom valt uit / hendel
                 d = Buf(0.6f);
                 for (int i = 0; i < d.Length; i++)
