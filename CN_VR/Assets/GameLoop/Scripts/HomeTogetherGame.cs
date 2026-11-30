@@ -675,7 +675,7 @@ public class HomeTogetherGame : MonoBehaviour
 
         // Lichten in huis (de boom gaat als laatste uit). Alleen lampen van het huis zelf, niet de straatlantaarns.
         Transform houseRoot = FindHouseRoot(Named(Names.tree, P.tree));
-        Bounds houseBounds = houseRoot != null ? Story.Bounds(houseRoot.gameObject) : new Bounds(P.tree, Vector3.zero);
+        houseBounds = houseRoot != null ? Story.Bounds(houseRoot.gameObject) : new Bounds(P.tree, Vector3.one * 20f);
         houseBounds.Expand(0.5f);
         foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
         {
@@ -1118,7 +1118,16 @@ public class HomeTogetherGame : MonoBehaviour
 
     bool PhonePicked() => (phoneTouch != null && phoneTouch.isSelected) || Dwell("phone", Near(P.phone, 0.9f) && Looking(P.phone, 30f), 1f);
     bool FlashTaken() => (flashGrab != null && flashGrab.isSelected) || Dwell("flash", flashlight != null && Near(flashlight.transform.position, 0.8f) && Looking(flashlight.transform.position, 30f), 1.2f);
-    bool LeverPulled() => (leverTouch != null && leverTouch.isSelected) || Dwell("lever", Near(P.fuseBox, 0.9f) && Looking(P.fuseBox, 30f), 1.2f);
+    bool LeverPulled() => (leverTouch != null && leverTouch.isSelected) || Dwell("lever", NearFuseBox(1.0f) && Looking(knob != null ? knob.position : P.fuseBox, 35f), 0.8f);
+
+    /// <summary>Dicht bij de stroomkast: gemeten tot de rand van de kast, niet tot het midden (de kast is ruim een meter groot).</summary>
+    bool NearFuseBox(float r)
+    {
+        if (fuseBox == null) return Near(P.fuseBox, r);
+        var b = Story.Bounds(fuseBox);
+        Vector3 h = head.position;
+        return Story.FlatDist(h, b.ClosestPoint(new Vector3(h.x, b.center.y, h.z))) < r;
+    }
     bool InCloset()
     {
         if (Near(P.closet, closetRadius)) return true;
@@ -1683,7 +1692,59 @@ public class HomeTogetherGame : MonoBehaviour
     }
 
     // Wat de stroomuitval uitzet, om het bij de hendel terug te zetten.
+    Bounds houseBounds;
     readonly List<Light> darkened = new List<Light>();
+    readonly List<(Material mat, Color color)> darkEmission = new List<(Material, Color)>();
+    readonly List<(Renderer r, UnityEngine.Rendering.LightProbeUsage usage)> darkProbes = new List<(Renderer, UnityEngine.Rendering.LightProbeUsage)>();
+    readonly List<(ReflectionProbe p, float intensity)> darkReflections = new List<(ReflectionProbe, float)>();
+
+    bool IsStoryRenderer(Renderer r) =>
+        r.transform.IsChildOf(transform) || (flashlight != null && r.transform.IsChildOf(flashlight.transform)) || (originT != null && r.transform.IsChildOf(originT));
+
+    /// <summary>
+    /// Ook het licht zonder Light-component gaat uit in het huis (Renzo 30/11, na het gebakken licht van Gerben):
+    /// lichtgevende materialen (kerstlichtjes, vlammetje), gebakken light probes en reflection probes.
+    /// </summary>
+    void DarkenBakedAndEmissive()
+    {
+        darkEmission.Clear(); darkProbes.Clear(); darkReflections.Clear();
+        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            if (!r.enabled || IsStoryRenderer(r) || !houseBounds.Intersects(r.bounds)) continue;
+            if (r.lightProbeUsage != UnityEngine.Rendering.LightProbeUsage.Off)
+            {
+                darkProbes.Add((r, r.lightProbeUsage));
+                r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; // dan alleen het (bijna zwarte) omgevingslicht
+            }
+            bool glows = false;
+            foreach (var m in r.sharedMaterials)
+                if (m != null && m.HasProperty("_EmissionColor") && m.IsKeywordEnabled("_EMISSION") && m.GetColor("_EmissionColor").maxColorComponent > 0.01f) glows = true;
+            if (!glows) continue;
+            foreach (var m in r.materials) // eigen kopie per renderer: het gedeelde materiaal blijft onaangeroerd
+                if (m != null && m.HasProperty("_EmissionColor"))
+                {
+                    darkEmission.Add((m, m.GetColor("_EmissionColor")));
+                    m.SetColor("_EmissionColor", Color.black);
+                }
+        }
+        var probeArea = houseBounds;
+        probeArea.Expand(4f);
+        foreach (var rp in FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None))
+        {
+            if (!probeArea.Contains(rp.transform.position)) continue;
+            darkReflections.Add((rp, rp.intensity));
+            rp.intensity = 0f;
+        }
+        Debug.Log($"[Home Together] Stroomuitval: {darkened.Count} lampen, {darkEmission.Count} lichtgevende materialen, {darkProbes.Count} objecten zonder light probes, {darkReflections.Count} reflection probes uit.");
+    }
+
+    void RestoreBakedAndEmissive()
+    {
+        foreach (var (m, c) in darkEmission) if (m != null) m.SetColor("_EmissionColor", c);
+        foreach (var (r, u) in darkProbes) if (r != null) r.lightProbeUsage = u;
+        foreach (var (rp, i) in darkReflections) if (rp != null) rp.intensity = i;
+        darkEmission.Clear(); darkProbes.Clear(); darkReflections.Clear();
+    }
     LightmapData[] savedLightmaps;
     UnityEngine.Rendering.AmbientMode savedAmbientMode;
     Color savedAmbient;
@@ -1715,12 +1776,14 @@ public class HomeTogetherGame : MonoBehaviour
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
         RenderSettings.ambientLight = new Color(0.015f, 0.02f, 0.04f); // heel zwak blauw: net je handen zien
         RenderSettings.reflectionIntensity = 0.05f;
+        DarkenBakedAndEmissive();
         if (fridgeHum != null) fridgeHum.Pause();
         yield return new WaitForSeconds(0.6f);
         // De boom gaat als laatste uit, lichtje per lichtje van boven naar beneden.
         tree.Sort((a, b) => b.transform.position.y.CompareTo(a.transform.position.y));
         foreach (var l in tree)
         {
+            if (lightsOn) yield break; // de stroom is al terug
             if (l != null) { l.enabled = false; darkened.Add(l); }
             yield return new WaitForSeconds(0.35f);
         }
@@ -1736,7 +1799,9 @@ public class HomeTogetherGame : MonoBehaviour
         RenderSettings.ambientLight = savedAmbient;
         RenderSettings.ambientIntensity = savedAmbientIntensity;
         RenderSettings.reflectionIntensity = savedReflection;
+        RestoreBakedAndEmissive();
         if (fridgeHum != null) fridgeHum.UnPause();
+        Debug.Log("[Home Together] Stroom terug: alle lampen, lichtgevende materialen en probes weer aan.");
     }
 
     // 7a. De kelder of 7b. De zaklamp.
@@ -1754,7 +1819,7 @@ public class HomeTogetherGame : MonoBehaviour
             // Klein warm licht in de kelderkamer bij de zekeringkast: het enige licht in het donkere huis, lokt Kevin naar beneden.
             if (engineRoomLight == null)
                 engineRoomLight = Story.MakeLight("Licht kelderkamer", P.fuseBox + Vector3.up * 0.4f, LightType.Point, new Color(1f, 0.6f, 0.25f), 0f, 5f, transform);
-            StartCoroutine(Flicker(engineRoomLight, 2.5f, () => !lightsOn));
+            // flakkert mee in CellarLure
             if (cellarDoor != null) cellarDoor.Locked = false;
             leverTouch.enabled = true;
         }
@@ -1795,21 +1860,7 @@ public class HomeTogetherGame : MonoBehaviour
             cellarLure = false;
             if (engineRoomLight != null) engineRoomLight.enabled = false;
             leverTouch.enabled = false;
-            if (flashBeam != null) flashBeam.enabled = true;
-            if (!(flashGrab != null && flashGrab.isSelected))
-            {
-                // Geen hand (Kevin keek er alleen naar): de zaklamp schijnt mee met het hoofd.
-                // Rigidbody kinematic, anders valt hij met de zwaartekracht van het hoofd weg.
-                var flashBody = flashlight.GetComponent<Rigidbody>();
-                if (flashBody != null) { flashBody.isKinematic = true; flashBody.useGravity = false; }
-                foreach (var c in flashlight.GetComponentsInChildren<Collider>()) c.enabled = false;
-                flashGrab.enabled = false;
-                flashlight.transform.SetParent(head, false);
-                flashlight.transform.localPosition = new Vector3(0.2f, -0.25f, 0.3f);
-                flashlight.transform.localRotation = Quaternion.identity;
-                if (flashBeam != null)
-                    flashlight.transform.rotation = Quaternion.FromToRotation(flashBeam.transform.forward, head.forward) * flashlight.transform.rotation;
-            }
+            TakeFlashlightToHead();
             for (int i = 0; i < 6; i++)
             {
                 Vector3 p = Vector3.Lerp(doorInside, P.tree, i / 8f) + Vector3.Cross(Vector3.up, doorOut) * (i % 2 == 0 ? 0.12f : -0.12f);
@@ -1818,6 +1869,46 @@ public class HomeTogetherGame : MonoBehaviour
             yield return new WaitForSeconds(3f);
             StorySounds.Play("creak", Floor(P.tree, 0f), 0.8f);
             if (dogInside) StorySounds.Play("bark", DogSpot + Vector3.up * 0.4f, 0.8f);
+        }
+    }
+
+    /// <summary>
+    /// Kevin neemt de zaklamp (vastpakken of ernaar kijken): vanaf nu schijnt hij altijd waar Kevin kijkt, tot het einde
+    /// (Renzo, 30/11). De zaklamp hangt rechtsonder in beeld aan het hoofd; de straal volgt elke frame de kijkrichting.
+    /// </summary>
+    void TakeFlashlightToHead()
+    {
+        if (flashlight == null || head == null) return;
+        // Uit de hand halen: het uitzetten van de interactable laat hem los. DropAfterRelease laat hem daarna niet vallen,
+        // want hij hangt dan al aan het hoofd.
+        if (flashGrab != null) flashGrab.enabled = false;
+        var flashBody = flashlight.GetComponent<Rigidbody>();
+        if (flashBody != null) { flashBody.isKinematic = true; flashBody.useGravity = false; }
+        foreach (var c in flashlight.GetComponentsInChildren<Collider>()) c.enabled = false;
+        flashlight.transform.SetParent(head, false);
+        flashlight.transform.localPosition = new Vector3(0.2f, -0.25f, 0.3f);
+        flashlight.transform.localRotation = Quaternion.identity;
+        if (flashBeam != null)
+            flashlight.transform.rotation = Quaternion.FromToRotation(flashBeam.transform.forward, head.forward) * flashlight.transform.rotation;
+        else
+            flashBeam = Story.MakeLight("Spot Light", flashlight.transform.position, LightType.Spot, new Color(1f, 0.95f, 0.8f), 0f, 15f, flashlight.transform);
+        flashBeam.enabled = true;
+        flashBeam.intensity = Mathf.Max(flashBeam.intensity, flashBeamIntensity); // het belangrijkste licht in het donkere huis
+        flashBeam.range = Mathf.Max(flashBeam.range, 15f);
+        flashBeam.spotAngle = 40f;
+        StartCoroutine(BeamFollowsGaze());
+        Debug.Log("[Home Together] Zaklamp genomen: schijnt waar Kevin kijkt.");
+    }
+
+    [Tooltip("Sterkte van de zaklamp als Kevin hem heeft (hij volgt dan zijn kijkrichting).")] public float flashBeamIntensity = 7f;
+
+    IEnumerator BeamFollowsGaze()
+    {
+        while (flashBeam != null && head != null && step != "Einde")
+        {
+            flashBeam.transform.SetPositionAndRotation(head.position + head.forward * 0.25f - head.up * 0.1f, head.rotation);
+            if (!flashBeam.enabled) flashBeam.enabled = true; // ook als de lichten terugkomen blijft hij aan
+            yield return null;
         }
     }
 
@@ -1834,8 +1925,7 @@ public class HomeTogetherGame : MonoBehaviour
 
     bool cellarLure;
     Light cellarGlow;
-    Renderer cellarSlit;
-    Color cellarSlitColor = new Color(1f, 0.55f, 0.2f);
+    Color cellarSlitColor = new Color(1f, 0.62f, 0.25f);
 
     /// <summary>
     /// Licht achter de kelderdeur, zichtbaar vanuit de gang: een gloeiende streep op de vloer net voor de deur (alsof het
@@ -1847,25 +1937,44 @@ public class HomeTogetherGame : MonoBehaviour
         Vector3 c = cellarDoor != null ? Story.Center(cellarDoor.gameObject) : P.cellarDoor;
         // Normaal van de deur = zijn dunste as; 'achter' = de kant van de zekeringkast (de kelder).
         Vector3 n = Story.FlatDir(c, P.fuseBox, -P.forward);
-        float width = 0.8f, thick = 0.12f;
+        float width = 0.8f, thick = 0.12f, height = 2f;
         if (cellarDoor != null)
         {
             var b = Story.Bounds(cellarDoor.gameObject);
             Vector3 axis = b.size.x < b.size.z ? Vector3.right : Vector3.forward;
             n = Vector3.Dot(Story.Flat(P.fuseBox - c), axis) >= 0f ? axis : -axis;
-            width = Mathf.Max(b.size.x, b.size.z) * 0.9f;
+            width = Mathf.Max(b.size.x, b.size.z);
             thick = Mathf.Min(b.size.x, b.size.z);
+            height = b.size.y;
         }
+        cellarBehindDir = n;
         Vector3 floorC = Floor(c, 0f);
-        cellarStrip = Story.MakeLight("Lichtstreep kelder", floorC - n * (thick * 0.5f + 0.25f) + Vector3.up * 0.05f, LightType.Point, cellarSlitColor, 0f, 1.5f, transform);
-        cellarGlow = Story.MakeLight("Licht achter kelderdeur", floorC + n * 0.6f + Vector3.up * 0.4f, LightType.Point, cellarSlitColor, 0f, 4f, transform);
-        var slit = Story.Block("Lichtspleet kelderdeur", PrimitiveType.Cube, floorC - n * (thick * 0.5f + 0.012f) + Vector3.up * 0.008f, Vector3.one, cellarSlitColor, transform, false);
-        slit.transform.rotation = Quaternion.LookRotation(n);
-        slit.transform.localScale = new Vector3(width, 0.012f, 0.02f);
-        cellarSlit = slit.GetComponent<Renderer>();
-        MakeGlowing(cellarSlit, cellarSlitColor);
-        cellarSlit.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        cellarSlit.enabled = false;
+        Vector3 side = Vector3.Cross(Vector3.up, n);
+        Vector3 face = floorC - n * (thick * 0.5f + 0.012f); // net voor de deur, aan de kant van de gang
+        cellarStrip = Story.MakeLight("Lichtstreep kelder", floorC - n * (thick * 0.5f + 0.25f) + Vector3.up * 0.05f, LightType.Point, cellarSlitColor, 0f, 2.5f, transform);
+        cellarGlow = Story.MakeLight("Licht achter kelderdeur", floorC + n * 0.6f + Vector3.up * 0.4f, LightType.Point, cellarSlitColor, 0f, 6f, transform);
+        // Lichtgevende kieren rond de deur (onder, links, rechts, boven): onverlicht, dus ook zichtbaar met maar 1 lamp per object.
+        GlowStrip("Lichtspleet onder kelderdeur", face - n * 0.03f + Vector3.up * 0.025f, n, new Vector3(width * 0.95f, 0.035f, 0.02f)); // iets voor de plint
+        GlowStrip("Lichtspleet links kelderdeur", face + side * (width * 0.5f) + Vector3.up * (height * 0.5f), n, new Vector3(0.02f, height, 0.02f));
+        GlowStrip("Lichtspleet rechts kelderdeur", face - side * (width * 0.5f) + Vector3.up * (height * 0.5f), n, new Vector3(0.02f, height, 0.02f));
+        GlowStrip("Lichtspleet boven kelderdeur", face + Vector3.up * height, n, new Vector3(width, 0.02f, 0.02f));
+        // Een gloeiend peertje boven de stroomkast in de kelder (zichtbaar zodra de deur op een kier staat).
+        GlowStrip("Peertje kelder", P.fuseBox + Vector3.up * 0.75f, n, Vector3.one * 0.08f, PrimitiveType.Sphere);
+    }
+
+    Vector3 cellarBehindDir = Vector3.forward;
+    readonly List<Renderer> cellarSlits = new List<Renderer>();
+
+    void GlowStrip(string name, Vector3 at, Vector3 facing, Vector3 size, PrimitiveType type = PrimitiveType.Cube)
+    {
+        var go = Story.Block(name, type, at, Vector3.one, cellarSlitColor, transform, false);
+        go.transform.rotation = Quaternion.LookRotation(facing);
+        go.transform.localScale = size;
+        var r = go.GetComponent<Renderer>();
+        MakeGlowing(r, cellarSlitColor);
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.enabled = false;
+        cellarSlits.Add(r);
     }
 
     /// <summary>Onverlicht materiaal (zelf lichtgevend): zichtbaar in het donker, zonder lamp.</summary>
@@ -1895,18 +2004,22 @@ public class HomeTogetherGame : MonoBehaviour
     /// <summary>Flakkert de lichten achter de kelderdeur zolang het donker is en de kelder lokt.</summary>
     IEnumerator CellarLure()
     {
-        if (cellarSlit != null) cellarSlit.enabled = true;
+        foreach (var r in cellarSlits) if (r != null) r.enabled = true;
+        // De kelderdeur gaat op een kier (van de gang weg): het licht valt de gang in.
+        if (cellarDoor != null && Mathf.Abs(cellarDoor.OpenAngle) < 5f) cellarDoor.SwingTo(OutwardAngle(cellarDoor, cellarBehindDir, 14f), 30f);
         while (cellarLure && !lightsOn)
         {
-            float k = (0.75f + 0.25f * Mathf.PerlinNoise(Time.time * 4f, 0.3f)) * (UnityEngine.Random.value < 0.02f ? 0.25f : 1f);
-            if (cellarStrip != null) { cellarStrip.intensity = 3f * k; cellarStrip.range = 2.5f; }
-            if (cellarGlow != null) cellarGlow.intensity = 6f * k;
-            SetGlow(cellarSlit, cellarSlitColor * k);
+            float k = (0.7f + 0.3f * Mathf.PerlinNoise(Time.time * 5f, 0.3f)) * (UnityEngine.Random.value < 0.03f ? 0.2f : 1f);
+            if (cellarStrip != null) cellarStrip.intensity = 6f * k;
+            if (cellarGlow != null) cellarGlow.intensity = 14f * k;
+            if (engineRoomLight != null) engineRoomLight.intensity = 5f * k;
+            foreach (var r in cellarSlits) SetGlow(r, cellarSlitColor * k);
             yield return null;
         }
         if (cellarStrip != null) cellarStrip.intensity = 0f;
         if (cellarGlow != null) cellarGlow.intensity = 0f;
-        if (cellarSlit != null) cellarSlit.enabled = false;
+        if (engineRoomLight != null) engineRoomLight.intensity = 0f;
+        foreach (var r in cellarSlits) if (r != null) r.enabled = false;
     }
 
     // ---------- Binnendeur op slot (Door_2B (6)) ----------
@@ -2041,6 +2154,8 @@ public class HomeTogetherGame : MonoBehaviour
             if (closetOpen && Time.time > nextLure) { StorySounds.Play("creak", P.closet, 0.5f, false, null, 1.4f); nextLure = Time.time + 6f; }
             if (closetOpen && InCloset()) chosen = "kast";
             else if (windowOpen && (escapeTouched || OutsideWindow())) chosen = "raam";
+            // Makkelijker (Renzo 30/11): naar het open raam kijken en er kort dichtbij staan = erdoor klimmen.
+            else if (windowOpen && Dwell("raam", Near(P.gardenWindow, windowClimbDistance) && Looking(P.gardenWindow, 30f), 0.5f)) { escapeTouched = true; chosen = "raam"; }
             return chosen != "";
         });
         windowHint = false;
@@ -2229,6 +2344,7 @@ public class HomeTogetherGame : MonoBehaviour
     public string escapeWindowPath = "Window_1B (8)/Exterior_Window_GlassB";
     [Tooltip("Seconden voor de animatie waarin Kevin door het raam naar buiten klimt.")] public float climbOutSeconds = 2.5f;
     [Tooltip("Hoe ver (graden) het raam openwaait.")] public float escapeWindowOpenAngle = 75f;
+    [Tooltip("Zo dicht (meter) bij het open raam en ernaar kijken (0,5 s) = Kevin klimt erdoor.")] public float windowClimbDistance = 1.2f;
 
     GameObject escapeWindow;
     XRSimpleInteractable escapeTouch;
