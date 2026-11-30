@@ -65,8 +65,9 @@ The narrator only speaks in the tutorial. Inside the house (`demo_city_night`) t
 - **Session lost mid-tutorial:** same as now. Stop narration, close and lock the door, and move the player back to the start.
 - **Lighting (changed 2026-11-30, user):** night, same settings as `demo_city_night` (NightSky skybox, flat ambient, moonlight 0.5, all street and house lights on). Kevin's house (`House2`) stays dark: its lights are off and its windows use `M_Glass_Dark`.
 - **Kevin's house:** `House2`'s real front door (`Exterior_Door`, closed, `VRDoor` + handle) is the tutorial door. Walking in fades to black (1.5 s) and then the game scene loads. A glowing arrow (`HomeArrow`) bobs above the house from `tut_04_street` until the door opens.
-- **Subtitles (changed):** no signs. Film-style captions: white italic text without a board, low in view, lazily following the gaze, fading in and out. They come closer when a wall is in front. The viewer count is a small line under the caption. Sign 1 only shows the pairing code.
+- **Subtitles (changed):** no signs. Film-style captions: white italic text without a board, low in view, lazily following the gaze, fading in and out. They come closer when a wall is in front. Sign 1 only shows the pairing code.
 - **No walking while the narrator speaks:** the move providers are off during every line (looking and turning still work), so nobody walks inside before the story is told.
+- **No audience mention (changed 2026-11-30, user):** `tut_09_audience`, `tut_10_wisely` and the viewer count are removed; talking about voters breaks immersion. After `tut_08_creak` comes `tut_11_inside`.
 - **Extra line:** `tut_13_luck` ("Good luck, Kevin. I hear there have been burglars in the neighbourhood.") plays inside, before `tut_12_merry`.
 - **Editor key N:** skips the current wait (line or action), as before.
 

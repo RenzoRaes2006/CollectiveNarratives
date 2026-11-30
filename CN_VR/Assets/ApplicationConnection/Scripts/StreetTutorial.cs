@@ -12,12 +12,12 @@ using UnityEngine.InputSystem;
 // Tutorial op straat (tutorial_scene). ApplicationConnection zet eerst de code op bord 1 en roept Begin() aan
 // zodra het grote scherm gekoppeld is. Daarna vertelt de verteller het verhaal en leert de speler ondertussen:
 //   1. intro  2. rondkijken (links en rechts)  3. naar de voordeur lopen (linker stick)
-//   4. de klink vastpakken (grip) en de deur opendoen  5. het publiek  6. door de deur lopen: IsDone, de game start.
+//   4. de klink vastpakken (grip) en de deur opendoen  5. naar binnen lopen: fade, IsDone, de game start.
 // Elke wachtstap is pas klaar als de speler de actie echt doet. Plan: docs/superpowers/specs/2026-11-30-tutorial-narrator-design.md
 // Editor zonder bril: N = huidige zin of wachtstap overslaan.
 public class StreetTutorial : Tutorial
 {
-    enum Step { Idle, Intro, Look, Walk, Door, Audience, Inside, Done }
+    enum Step { Idle, Intro, Look, Walk, Door, Inside, Done }
 
     // De zinnen van de verteller (opname: Resources/TutorialVoice/<clip>), in volgorde van het storyboard.
     static readonly (string clip, string line)[] Lines =
@@ -30,8 +30,6 @@ public class StreetTutorial : Tutorial
         ("tut_06_lights", "Strange. The lights are off. Mum always leaves the lights on."),
         ("tut_07_door", "Reach for the door handle. Squeeze GRIP, the button under your middle finger, and pull the door open."),
         ("tut_08_creak", "The door creaks open. Nobody shouts hello."),
-        ("tut_09_audience", "One more thing, Kevin. You are not alone tonight. A room full of people is watching you, and they will decide what happens next."),
-        ("tut_10_wisely", "They don't always choose wisely."),
         ("tut_11_inside", "Step inside when you're ready."),
         ("tut_13_luck", "Good luck, Kevin. I hear there have been burglars in the neighbourhood."),
         ("tut_12_merry", "Merry Christmas, Kevin."),
@@ -60,7 +58,6 @@ public class StreetTutorial : Tutorial
     bool skipWait;
     Vector3 doorCenter;
     GameObject fade;
-    SessionClient session;
 
     public override TutorialSign Sign => sign1;
     // Voor de debug-overlay: stap en plek van het hoofd t.o.v. de start (x = zijwaarts, z = de straat in).
@@ -130,16 +127,12 @@ public class StreetTutorial : Tutorial
         ShowGripHints(false);
         if (homeArrow != null) homeArrow.SetActive(false);
         yield return Say(7);
-
-        step = Step.Audience;
         yield return Say(8);
-        yield return Say(9);
-        yield return Say(10);
 
         step = Step.Inside;
         yield return WaitFor(WentThrough);
-        yield return Say(11);
-        yield return Say(12);
+        yield return Say(9);
+        yield return Say(10);
         yield return FadeOut(1.5f); // binnen: beeld naar zwart, dan laadt het huis
 
         step = Step.Done;
@@ -182,12 +175,6 @@ public class StreetTutorial : Tutorial
             float yaw = Mathf.DeltaAngle(startYaw, cam.transform.eulerAngles.y);
             minYaw = Mathf.Min(minYaw, yaw);
             maxYaw = Mathf.Max(maxYaw, yaw);
-        }
-        if ((step == Step.Audience || step == Step.Inside) && narrator != null)
-        {
-            if (session == null) session = FindFirstObjectByType<SessionClient>();
-            int viewers = session != null ? session.Viewers : 0;
-            narrator.SetInfo($"{viewers} {(viewers == 1 ? "viewer is" : "viewers are")} watching");
         }
     }
 

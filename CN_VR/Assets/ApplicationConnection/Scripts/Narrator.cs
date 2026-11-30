@@ -17,7 +17,7 @@ public class Narrator : MonoBehaviour
 
     Transform caption;
     CanvasGroup group;
-    Text line, info;
+    Text line;
     float targetAlpha;
 
     void Awake()
@@ -46,13 +46,6 @@ public class Narrator : MonoBehaviour
         targetAlpha = 0f; // de volgende Say zet hem meteen weer aan
     }
 
-    // Klein regeltje onder de ondertitel (bv. het aantal kijkers). Leeg = niets.
-    public void SetInfo(string text)
-    {
-        Build();
-        info.text = text;
-    }
-
     // Huidige zin meteen afbreken (Editor: N).
     public void Skip() => skip = true;
 
@@ -61,7 +54,6 @@ public class Narrator : MonoBehaviour
         skip = false;
         if (audioSource != null) audioSource.Stop();
         targetAlpha = 0f;
-        if (info != null) info.text = "";
     }
 
     void LateUpdate()
@@ -104,7 +96,6 @@ public class Narrator : MonoBehaviour
         caption = go.transform;
 
         line = Label(caption, font, 64, FontStyle.Italic, new Color(1f, 0.97f, 0.9f), new Vector2(0, 40), new Vector2(1400, 260));
-        info = Label(caption, font, 40, FontStyle.Normal, new Color(1f, 0.85f, 0.5f, 0.9f), new Vector2(0, -150), new Vector2(1400, 80));
     }
 
     static Text Label(Transform parent, Font font, int size, FontStyle style, Color color, Vector2 pos, Vector2 box)
