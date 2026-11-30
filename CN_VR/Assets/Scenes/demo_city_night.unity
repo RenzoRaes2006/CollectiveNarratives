@@ -49475,6 +49475,14 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 1757220546721961926, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -3.929
+      objectReference: {fileID: 0}
+    - target: {fileID: 1757220546721961926, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 5.204
+      objectReference: {fileID: 0}
     - target: {fileID: 2276588270860279332, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
       propertyPath: m_Name
       value: House
@@ -49559,6 +49567,7 @@ PrefabInstance:
     - {fileID: 521122161805356656, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
     - {fileID: 6644249010653396893, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
     - {fileID: 840743010159943252, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+    - {fileID: 1089340775653522292, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
@@ -66893,11 +66902,13 @@ MonoBehaviour:
     Mom x'
   robRouteStart: hedge_with_base (120)
   robRouteSpeed: 0.7
+  flashBeamIntensity: 7
   closetPeekGap: 0.12
   closetDoorOpenAngle: 100
   escapeWindowPath: Window_1B (8)/Exterior_Window_GlassB
   climbOutSeconds: 2.5
   escapeWindowOpenAngle: 75
+  windowClimbDistance: 1.2
   marleyDoorName: 
   marleyBellName: doorbell
   marleyDoorTimeout: 90
