@@ -3,10 +3,9 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 // Menu: Collective Narratives > Build tutorial street here
-// Zet de tutorial in de open scene (tutorial_scene): XR-rig, twee borden, box, Begin-knop, loopzone,
+// Zet de tutorial in de open scene (tutorial_scene): XR-rig, twee borden, verteller, loopzone,
 // onzichtbare muren, GRIP-aanduiding op de controllers, daglicht en de build settings.
 // Alles staat onder "Tutorial (built)" en vertrekt vanaf het midden van de Scene view (kijkrichting = straatrichting).
 // Opnieuw uitvoeren vervangt de vorige versie. Daarna kan je alles nog met de hand verschuiven.
@@ -93,7 +92,7 @@ public static class TutorialSceneBuilder
         return rig;
     }
 
-    // ---------- Borden, box, Begin ----------
+    // ---------- Borden en verteller ----------
 
     static StreetTutorial BuildTutorial(Transform root, GameObject rig)
     {
@@ -106,34 +105,16 @@ public static class TutorialSceneBuilder
 
         street.sign1 = Sign(root, "Bord 1", new Vector3(0f, 1.6f, 3f));
 
-        var station = new GameObject("Bord 2 (box en Begin)");
+        street.narrator = game.AddComponent<Narrator>();
+
+        // Bord 2 en de voordeur. De deur (VRDoor met klink + ColorOnInteract) zet je met de hand onder dit object
+        // en sleep je in StreetTutorial (door, handle). Zonder deur slaat de tutorial de deurstap over.
+        var station = new GameObject("Bord 2 (deur)");
         station.transform.SetParent(root, false);
         station.transform.localPosition = new Vector3(0f, 0f, 13f);
         street.station2 = station;
         street.sign2 = Sign(station.transform, "Bord 2", new Vector3(0f, 1.6f, 0f));
-
-        // Box rechts en Begin-knop links, elk op een sokkel 1,2 m voor bord 2 (de sokkels houden de speler tegen).
-        var standColor = new Color(0.35f, 0.35f, 0.38f);
-        Cube(station.transform, "Sokkel box", new Vector3(0.6f, 0.45f, -1.2f), new Vector3(0.3f, 0.9f, 0.3f), standColor);
-        Cube(station.transform, "Sokkel Begin", new Vector3(-0.6f, 0.45f, -1.2f), new Vector3(0.3f, 0.9f, 0.3f), standColor);
-        var box = Cube(station.transform, "Box", new Vector3(0.6f, 1.075f, -1.2f), Vector3.one * 0.35f, new Color(0.85f, 0.85f, 0.85f));
-        box.AddComponent<XRSimpleInteractable>();
-        street.box = box.AddComponent<ColorOnInteract>();
-
-        var button = Cube(station.transform, "Begin-knop", new Vector3(-0.6f, 1.0f, -1.2f), new Vector3(0.5f, 0.2f, 0.2f), new Color(0.78f, 0.06f, 0.18f));
-        button.AddComponent<XRSimpleInteractable>();
-        street.beginButton = button.AddComponent<ColorOnInteract>();
-        var label = new GameObject("Tekst Begin", typeof(TextMesh));
-        label.transform.SetParent(button.transform, false);
-        label.transform.localPosition = new Vector3(0f, 0f, -0.6f); // net voor de voorkant
-        label.transform.localScale = new Vector3(1f / 0.5f, 1f / 0.2f, 1f / 0.2f) * 0.02f;
-        var tm = label.GetComponent<TextMesh>();
-        tm.text = "Begin";
-        tm.fontSize = 60;
-        tm.characterSize = 0.9f; // ~12 cm hoge letters
-        tm.anchor = TextAnchor.MiddleCenter;
-        tm.alignment = TextAlignment.Center;
-        tm.color = Color.white;
+        Debug.LogWarning("[Tutorial] Zet nog een voordeur (VRDoor) onder 'Bord 2 (deur)' en vul StreetTutorial.door en .handle in.");
 
         var zone = new GameObject("Loopzone");
         zone.transform.SetParent(station.transform, false);
@@ -157,19 +138,6 @@ public static class TutorialSceneBuilder
         go.transform.SetParent(parent, false);
         go.transform.localPosition = localPos;
         return go.AddComponent<TutorialSign>();
-    }
-
-    static GameObject Cube(Transform parent, string name, Vector3 localPos, Vector3 size, Color color)
-    {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        go.name = name;
-        go.transform.SetParent(parent, false);
-        go.transform.localPosition = localPos;
-        go.transform.localScale = size;
-        var renderer = go.GetComponent<Renderer>();
-        var mat = new Material(renderer.sharedMaterial) { color = color };
-        renderer.sharedMaterial = mat; // shortcut: materiaal zit in de scene, niet als asset; prima voor 2 blokjes
-        return go;
     }
 
     // side: -1 links, +1 rechts. Plek op de grip is een schatting; fijnregelen in de bril.
