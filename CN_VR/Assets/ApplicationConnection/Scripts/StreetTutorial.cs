@@ -71,6 +71,7 @@ public class StreetTutorial : Tutorial
     {
         IsDone = false;
         StopAllCoroutines();
+        if (sign1 != null) sign1.Show("", "", ""); // de koppelcode weg: vanaf nu alleen de verteller
         StartCoroutine(Run());
     }
 
