@@ -86,8 +86,20 @@ public class HomeTogetherGame : MonoBehaviour
     [Header("Hond aan het begin")]
     [Tooltip("Zo dicht (meter) moet Kevin bij de kerstboom komen voor de hond naar de achterdeur loopt.")] public float dogStartDistance = 2.5f;
     [Tooltip("Zo ver (meter) van de achterdeur blijft de hond staan (niet met zijn kop door de deur).")] public float dogDoorDistance = 1.3f;
+    [Tooltip("Zo lang (s) krabt de hond aan de achterdeur voor die vanzelf opengaat (Kevin hoeft de deur nooit zelf te openen).")] public float dogScratchSeconds = 2.5f;
+
+    [Header("Playtest 30/11")]
+    [Tooltip("Parent van de binnendeur die op slot blijft (rammelt en speelt 'doorlock' als Kevin hem probeert te openen).")]
+    public string lockedDoorParent = "Door_2B (6)";
+    [Tooltip("Zo ver (meter) staat de 'Main Knob' van de stroomkast naar beneden geschoven tot Kevin de stroom terugzet.")] public float fuseKnobDrop = 0.05f;
+    [Tooltip("Loopsnelheid (m/s) van de inbreker als hij binnenkomt.")] public float burglarInSpeed = 0.55f;
+    [Tooltip("Na de achterdeur loopt de inbreker tot net voor de opening van deze deur en blijft daar staan.")] public string robStopAt = "Door_3B (1)";
+    [Tooltip("Zo veel seconden voor het einde van het geluid 'breakin' vliegt de achterdeur open.")] public float breakInDoorBeforeEnd = 0.3f;
+    [Tooltip("Afstand (meter) van het zwarte eindscherm met de keuzeboom voor het hoofd.")] public float endScreenDistance = 2.5f;
+    [Tooltip("Zo lang (s) blijft het eindscherm staan voor de sessie stopt.")] public float endScreenSeconds = 30f;
 
     [Header("Deuren (graden; zet een minteken als een deur de verkeerde kant op zwaait)")]
+    [Tooltip("Hoe ver de achterdeur opengaat. De richting kiest de game zelf: altijd naar buiten (Renzo, 30/11).")]
     public float backDoorOpenAngle = 95f;
     public float cellarDoorOpenAngle = 90f;
 
@@ -290,7 +302,6 @@ public class HomeTogetherGame : MonoBehaviour
     XRSimpleInteractable phoneTouch, leverTouch;
     XRGrabInteractable noteGrab, flashGrab;
     Light phoneLight, noteGlow, flashBeam, marleyLight, cellarStrip, closetLight, robTorch;
-    Transform lever;
     readonly List<Light> houseLights = new List<Light>();
     readonly List<Light> treeLights = new List<Light>();
     readonly List<GameObject> windowParts = new List<GameObject>();
@@ -344,6 +355,8 @@ public class HomeTogetherGame : MonoBehaviour
     public void TestTogether() => debugTogether = true;
     public void TestReadNote() { if (!noteReading) StartCoroutine(ReadNote()); }
     public bool TestForce(string option) { if (activeVote == null) return false; activeVote.forced = option; return true; }
+    /// <summary>Test: meteen naar het zwarte eindscherm (stopt het verhaal).</summary>
+    public void TestEndScreen(string end = "held") { StopAllCoroutines(); ending = end; StartCoroutine(EndCredits()); }
     string loggedStep = "";
     Transform originT;
     Vector3 lastSafe;
@@ -567,9 +580,25 @@ public class HomeTogetherGame : MonoBehaviour
         Vector3 hinge = backDoorObj != null ? Story.Center(backDoorObj) : backDoor != null ? backDoor.transform.position : P.backDoor;
         doorOut = Story.FlatDir(hinge, P.backDoor, Story.FlatDir(P.tree, hinge, -P.right));
         if (backDoor == null) doorOut = Story.FlatDir(P.tree, P.backDoor, -P.right);
+        else
+        {
+            // Buiten = loodrecht op het (dichte) deurblad, weg van het midden van het huis. De richting naar de marker
+            // liep langs de muur in plaats van door de deur (de inbreker liep zo tegen de muur, Renzo 30/11).
+            var lb = Story.Bounds(backDoor.gameObject);
+            Vector3 axis = lb.size.x < lb.size.z ? Vector3.right : Vector3.forward;
+            Transform house = FindHouseRoot(Named(Names.tree, P.tree));
+            Vector3 inside = house != null ? Story.Bounds(house.gameObject).center : P.tree;
+            doorOut = Vector3.Dot(Story.Flat(lb.center - inside), axis) >= 0f ? axis : -axis;
+            hinge = lb.center;
+        }
         doorInside = Floor(hinge - doorOut * 1.0f, 0f);
         doorOutside = Floor(hinge + doorOut * 1.3f, 0f);
-        if (backDoor != null) backDoor.Locked = true;
+        if (backDoor != null)
+        {
+            backDoor.Locked = true;
+            backDoorOutAngle = OutwardAngle(backDoor, doorOut, Mathf.Abs(backDoorOpenAngle));
+        }
+        Debug.Log($"[Home Together] Achterdeur: buiten = {doorOut}, binnen {doorInside}, buiten {doorOutside}, openen naar buiten = {backDoorOutAngle} graden.");
 
         var cellarObj = Named(Names.cellarDoor, P.tree);
         cellarDoor = cellarObj != null ? Story.MakeDoor(cellarObj) : NearestDoor(P.cellarDoor, 2.5f, backDoor);
@@ -577,14 +606,20 @@ public class HomeTogetherGame : MonoBehaviour
         if (cellarDoor != null) cellarDoor.Locked = true;
         // Binnendeuren (Interior_Door) kun je altijd zelf open maken. De achterdeur en kelderdeur volgen het verhaal.
         // Alle andere buitendeuren gaan op slot.
+        // Uitzondering (Renzo, 30/11): de binnendeur onder 'lockedDoorParent' blijft op slot en rammelt als Kevin hem probeert.
         int lockedDoors = 0, freeDoors = 0;
         foreach (var d in FindObjectsByType<VRDoor>(FindObjectsSortMode.None))
         {
             if (d == backDoor || d == cellarDoor) continue;
             bool interior = d.name == "Interior_Door";
-            d.Locked = !interior;
-            if (interior) freeDoors++; else lockedDoors++;
+            bool storyLocked = interior && d.transform.parent != null && !string.IsNullOrWhiteSpace(lockedDoorParent)
+                               && string.Equals(d.transform.parent.name.Trim(), lockedDoorParent.Trim(), StringComparison.OrdinalIgnoreCase);
+            d.Locked = !interior || storyLocked;
+            if (storyLocked) SetupLockedDoor(d);
+            if (interior && !storyLocked) freeDoors++; else lockedDoors++;
         }
+        if (lockedDoor == null && !string.IsNullOrWhiteSpace(lockedDoorParent))
+            Debug.LogWarning($"[Home Together] Geen Interior_Door onder '{lockedDoorParent}' gevonden: geen deur op slot.");
         Debug.Log($"[Home Together] Deuren: achterdeur '{(backDoor != null ? backDoor.name : "-")}', kelderdeur '{(cellarDoor != null ? cellarDoor.transform.parent?.name + "/" + cellarDoor.name : "-")}', {freeDoors} binnendeuren vrij, {lockedDoors} buitendeuren op slot.");
 
         // De inbreker staat nog niet klaar: zijn eigen loopscript gaat uit, wij sturen hem.
@@ -614,7 +649,7 @@ public class HomeTogetherGame : MonoBehaviour
         SetupClosetDoors();
         closetLight = Story.MakeLight("Kastlampje", P.closet + Vector3.up * 0.6f, LightType.Point, new Color(1f, 0.75f, 0.45f), 0f, 2.5f, transform);
         marleyLight = Story.MakeLight("Licht bij Marley", P.marley + Vector3.up * 3f, LightType.Point, new Color(1f, 0.85f, 0.6f), 0f, 25f, transform);
-        cellarStrip = Story.MakeLight("Lichtstreep kelder", Floor(P.cellarDoor, 0.05f), LightType.Point, new Color(1f, 0.55f, 0.2f), 0f, 1.5f, transform);
+        SetupCellarLure();
 
         SetupEscapeWindow();
         SetupMarleyDoor();
@@ -696,6 +731,22 @@ public class HomeTogetherGame : MonoBehaviour
         for (var t = treeObj != null ? treeObj.transform : null; t != null; t = t.parent)
             if (t.name.IndexOf("House", StringComparison.OrdinalIgnoreCase) >= 0) root = t;
         return root;
+    }
+
+    float backDoorOutAngle = 95f;
+
+    /// <summary>
+    /// Openingshoek (+ of -) waarbij het deurblad naar buiten zwaait: beide kanten proberen en kijken welke kant
+    /// het midden van het blad naar 'outDir' brengt (zoals bij de kast en het vluchtraam).
+    /// </summary>
+    static float OutwardAngle(VRDoor door, Vector3 outDir, float angle)
+    {
+        var t = door.transform;
+        Vector3 up = t.parent != null ? t.parent.up : Vector3.up;
+        Vector3 rel = Story.Center(door.gameObject) - t.position; // van het scharnier naar het midden van het blad
+        float plus = Vector3.Dot(Quaternion.AngleAxis(angle, up) * rel - rel, outDir);
+        float minus = Vector3.Dot(Quaternion.AngleAxis(-angle, up) * rel - rel, outDir);
+        return plus >= minus ? angle : -angle;
     }
 
     VRDoor NearestDoor(Vector3 near, float max, VRDoor except)
@@ -919,32 +970,75 @@ public class HomeTogetherGame : MonoBehaviour
         box.size = new Vector3(Mathf.Max(b.size.x, 0.25f) + 0.15f, 0.02f, Mathf.Max(b.size.z, 0.25f) + 0.15f);
     }
 
-    Quaternion leverRest;
+    Vector3 knobRest;
 
+    /// <summary>
+    /// De hele stroomkast (Shield Metall) is het ding dat Kevin vastpakt (geen rode hendel meer, Renzo 30/11).
+    /// Zijn 'Main Knob' staat naar beneden geschoven tot Kevin de stroom terugzet; dan schuift hij snel omhoog.
+    /// </summary>
     void SetupFuseBox()
     {
-        Vector3 facing = Story.FlatDir(P.fuseBox, P.cellarDoor, P.forward);
         fuseBox = Named(Names.fuseBox, P.fuseBox);
-        Vector3 face, normal;
-        if (fuseBox != null)
+        if (fuseBox == null)
         {
-            // Bestaande kast (Shield Metall): de hendel komt plat tegen de voorkant, aan de kant van de kelderdeur.
-            FrontFace(fuseBox, facing, out face, out normal);
-        }
-        else
-        {
+            Vector3 facing = Story.FlatDir(P.fuseBox, P.cellarDoor, P.forward);
             fuseBox = Story.Block("Zekeringkast (story)", PrimitiveType.Cube, P.fuseBox, new Vector3(0.4f, 0.5f, 0.12f), new Color(0.45f, 0.47f, 0.5f), transform);
             fuseBox.transform.rotation = Quaternion.LookRotation(facing);
-            normal = facing;
-            face = P.fuseBox + facing * 0.06f;
+            Debug.LogWarning($"[Home Together] Geen '{Names.fuseBox}' gevonden: er staat een eenvoudige grijze kast op Story_Zekeringkast.");
         }
-        // 0.04 m dik: het midden 2 cm voor de voorkant, dan raakt de achterkant de kast.
-        var leverGo = Story.Block("Hendel", PrimitiveType.Cube, face + normal * 0.02f + Vector3.up * 0.1f, new Vector3(0.04f, 0.2f, 0.04f), new Color(0.8f, 0.1f, 0.1f), transform);
-        lever = leverGo.transform;
-        lever.rotation = Quaternion.LookRotation(normal, Vector3.up);
-        leverRest = lever.localRotation;
-        leverTouch = Story.AddInteractable<XRSimpleInteractable>(leverGo);
+        else BoxColliderAround(fuseBox);
+        leverTouch = fuseBox.GetComponent<XRSimpleInteractable>();
+        if (leverTouch == null) leverTouch = fuseBox.AddComponent<XRSimpleInteractable>(); // na de collider: die neemt hij mee
         leverTouch.enabled = false;
+
+        foreach (var t in fuseBox.GetComponentsInChildren<Transform>(true))
+            if (string.Equals(t.name.Trim(), "Main Knob", StringComparison.OrdinalIgnoreCase)) { knob = t; break; }
+        if (knob == null) { Debug.LogWarning($"[Home Together] Geen 'Main Knob' onder '{fuseBox.name}': er schuift niets bij de stroom."); return; }
+        var mf = knob.GetComponent<MeshFilter>();
+        if (mf != null && mf.sharedMesh != null && mf.sharedMesh.name.StartsWith("Combined Mesh"))
+            Debug.LogWarning("[Home Together] 'Main Knob' is static gebatcht en kan niet bewegen. Zet 'Batching Static' uit op de stroomkast (of laat HomeTogetherSceneFix dat doen).");
+        knobRest = knob.localPosition;
+        // Naar beneden (in de wereld), in de assen van zijn parent.
+        Vector3 down = knob.parent != null ? knob.parent.InverseTransformDirection(Vector3.down) : Vector3.down;
+        knob.localPosition = knobRest + down.normalized * fuseKnobDrop;
+    }
+
+    Transform knob;
+
+    IEnumerator SlideKnobUp(float seconds)
+    {
+        if (knob == null) yield break;
+        Vector3 from = knob.localPosition;
+        for (float t = 0f; t < seconds; t += Time.deltaTime)
+        {
+            knob.localPosition = Vector3.Lerp(from, knobRest, t / seconds);
+            yield return null;
+        }
+        knob.localPosition = knobRest;
+    }
+
+    /// <summary>Eén BoxCollider rond alle meshes, in de eigen assen van het object (ook als het gedraaid staat).</summary>
+    static void BoxColliderAround(GameObject go)
+    {
+        if (go.GetComponent<Collider>() != null) return;
+        var t = go.transform;
+        bool any = false;
+        var local = new Bounds();
+        foreach (var mf in go.GetComponentsInChildren<MeshFilter>())
+        {
+            if (mf.sharedMesh == null) continue;
+            var mb = mf.sharedMesh.bounds; // in de assen van de mesh zelf: geen te grote wereld-bounds bij een scheve kast
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 corner = mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                Vector3 p = t.InverseTransformPoint(mf.transform.TransformPoint(corner));
+                if (!any) { local = new Bounds(p, Vector3.zero); any = true; } else local.Encapsulate(p);
+            }
+        }
+        if (!any) { Story.EnsureCollider(go); return; }
+        var box = go.AddComponent<BoxCollider>();
+        box.center = local.center;
+        box.size = Vector3.Max(local.size, Vector3.one * 0.05f);
     }
 
     /// <summary>
@@ -1136,7 +1230,8 @@ public class HomeTogetherGame : MonoBehaviour
         yield return Step10_Ending(success);
     }
 
-    // 0. De hond is binnen en wil naar buiten: hij loopt naar de achterdeur en krabt. Kevin opent, de hond gaat naar buiten, Kevin doet de deur dicht.
+    // 0. De hond is binnen en wil naar buiten: hij loopt naar de achterdeur en krabt. De deur gaat vanzelf open,
+    // de hond gaat naar buiten en de deur gaat vanzelf dicht (Kevin hoeft niets aan de deur te doen, Renzo 30/11).
     IEnumerator Step0_LetDogOut()
     {
         step = "0 De hond naar buiten";
@@ -1156,24 +1251,20 @@ public class HomeTogetherGame : MonoBehaviour
         Story.Face(dog.transform, doorOutside);
         yield return new WaitForSeconds(0.6f); // staat even stil voor de deur, dan pas het gekrab
 
-        // Krabben aan de deur tot Kevin hem opendoet.
-        backDoor.Locked = false;
+        // Even krabben aan de deur, dan zwaait de deur vanzelf open (Kevin hoeft de klink niet te pakken).
         var scratch = StorySounds.Play("scratch", Floor(spot, 0.4f), 0.6f, true, dog.transform);
-        yield return WaitFor(() =>
-        {
-            OpenIfNoHandle(backDoor, doorInside, backDoorOpenAngle);
-            return Mathf.Abs(backDoor.OpenAngle) > 35f;
-        });
+        yield return WaitFor(() => false, dogScratchSeconds);
         StorySounds.Stop(scratch);
+        OpenBackDoor(120f);
+        yield return WaitFor(() => Mathf.Abs(backDoor.OpenAngle) > Mathf.Abs(backDoorOutAngle) - 5f, 3f);
 
-        // De hond loopt naar buiten en blijft daar staan.
+        // De hond loopt (om de open deur heen, met padzoeken) naar buiten en blijft daar staan.
         yield return Story.Walk(dog.transform, Floor(doorOutside + doorOut * 2.5f, 0f), 2.5f, dogAnim, 0.2f);
         Story.Face(dog.transform, doorInside);
 
-        // Deur dicht: zelf door Kevin (met de klink), of vanzelf als de deur geen klink heeft.
-        if (backDoor.HasHandles) yield return WaitFor(() => Mathf.Abs(backDoor.OpenAngle) < 10f);
-        else yield return new WaitForSeconds(2f);
-        CloseBackDoor(); // zwaait dicht en gaat op slot
+        // De hond is erdoor: de deur gaat vanzelf dicht en op slot.
+        yield return new WaitForSeconds(0.5f);
+        CloseBackDoor();
         yield return WaitFor(() => Mathf.Abs(backDoor.OpenAngle) < 3f, 3f);
         dog.SetActive(false);
     }
@@ -1366,21 +1457,21 @@ public class HomeTogetherGame : MonoBehaviour
 
         if (vote.winner == "binnen")
         {
-            // De klink draait vanzelf, de deur zwaait open, de hond rent tussen zijn benen door naar de boom.
+            // De deur zwaait vanzelf open, de hond komt (met padzoeken, door de deuropening) binnen, vlak langs Kevin,
+            // en gaat naast de kast liggen. De deur gaat vanzelf weer dicht.
             StorySounds.Stop(scratch);
             OpenBackDoor(120f);
             var wind = StorySounds.Play("wind", Floor(doorOutside, 1.2f), 0.8f, true);
             yield return new WaitForSeconds(0.8f);
             if (dog != null)
             {
-                // Rent tussen Kevins benen door: naar net voorbij Kevin (niet recht op hem in), dan naar de boom.
-                Vector3 past = Floor(doorInside - doorOut * 1.2f, 0f); // recht door de open deur, langs Kevin
-                yield return Story.Walk(dog.transform, past, 3.5f, dogAnim, -1f);
-                yield return Story.Walk(dog.transform, Floor(P.tree - Story.FlatDir(P.start, P.tree, P.forward) * 0.6f, 0f), 3f, dogAnim, 0.2f, 2.5f);
+                // Tijdens het lopen staan zijn colliders uit (Story.Walk): hij mag rakelings langs (of door) Kevin.
+                yield return Story.Walk(dog.transform, Floor(doorInside - doorOut * 0.3f, 0f), 3f, dogAnim, 0.2f);
+                StartCoroutine(DogLiesDownByCloset());
             }
             dogInside = true;
             if (dogLamp != null) { Destroy(dogLamp.gameObject); dogLamp = null; }
-            yield return new WaitForSeconds(2f);
+            yield return new WaitForSeconds(1f);
             CloseBackDoor();
             StorySounds.Stop(wind);
         }
@@ -1393,7 +1484,7 @@ public class HomeTogetherGame : MonoBehaviour
                 if (backDoor != null) backDoor.Locked = false;
                 yield return WaitFor(() =>
                 {
-                    OpenIfNoHandle(backDoor, doorInside, backDoorOpenAngle);
+                    OpenIfNoHandle(backDoor, doorInside, backDoorOutAngle);
                     return backDoor == null ? Near(doorInside, 0.7f) : Mathf.Abs(backDoor.OpenAngle) > 25f;
                 }, 25f);
                 if (vote.winner == "") KevinDecides(vote, "buiten");
@@ -1418,6 +1509,35 @@ public class HomeTogetherGame : MonoBehaviour
     }
 
     Light dogLamp;
+
+    /// <summary>Waar de hond is (binnen) of anders de boom: voor geblaf en gerinkel van zijn halsband.</summary>
+    Vector3 DogSpot => dog != null && dogInside && dog.activeSelf ? dog.transform.position : P.tree;
+
+    /// <summary>
+    /// Ligplek van de hond: naast de kast (Closet) op de vloer, aan de kant van de woonkamer en een beetje naar voren,
+    /// niet ervoor (daar moet Kevin de kast in kunnen) en niet erin.
+    /// </summary>
+    Vector3 DogRestSpot()
+    {
+        Vector3 c = closet != null ? Story.Center(closet) : P.closet;
+        Vector3 side = Vector3.Cross(Vector3.up, closetFront);
+        float reach = closetSideReach > 0.05f ? closetSideReach : 0.6f;
+        Vector3 a = c + side * (reach + 0.45f) + closetFront * 0.25f;
+        Vector3 b = c - side * (reach + 0.45f) + closetFront * 0.25f;
+        return Floor(Story.FlatDist(a, P.tree) <= Story.FlatDist(b, P.tree) ? a : b, 0f);
+    }
+
+    /// <summary>De hond loopt (om meubels en muren heen) naar zijn plek naast de kast en gaat daar liggen.</summary>
+    IEnumerator DogLiesDownByCloset()
+    {
+        if (dog == null) yield break;
+        Vector3 spot = DogRestSpot();
+        yield return Story.Walk(dog.transform, spot, 2.2f, dogAnim, 0.2f);
+        Story.Face(dog.transform, doorInside);
+        // Het model heeft alleen een loopanimatie ('dogwalk'): stilstaan = de animatie bevriezen.
+        if (dogAnim != null) dogAnim.speed = 0f;
+        Debug.Log($"[Home Together] De hond ligt naast de kast op {dog.transform.position}.");
+    }
 
     [Header("Inbreker voorbij het raam (stap 5)")]
     [Tooltip("Hier begint de inbreker als je de voetstappen in de sneeuw hoort; hij loopt (langs het raam) tot aan de achterdeur.")]
@@ -1477,7 +1597,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         if (backDoor == null) return;
         backDoor.Locked = true; // gaat vanzelf open, Kevin hoeft niets te doen
-        backDoor.SwingTo(backDoorOpenAngle, speed);
+        backDoor.SwingTo(backDoorOutAngle, speed); // altijd naar buiten
     }
 
     void CloseBackDoor()
@@ -1555,7 +1675,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         step = "6 De stroom valt uit";
         yield return WaitFor(InLiving, 20f);
-        if (dogInside) StorySounds.Play("jingle", P.tree, 0.5f);
+        if (dogInside) StorySounds.Play("jingle", DogSpot, 0.5f);
         StorySounds.Play("clunk", P.fuseBox, 1f);
         StartCoroutine(Vote(vote, voteSeconds));
         yield return Blackout();
@@ -1628,8 +1748,9 @@ public class HomeTogetherGame : MonoBehaviour
 
         if (cellarOpen)
         {
-            cellarStrip.intensity = 3f;
-            cellarStrip.range = 2.5f;
+            // Achter de kelderdeur flakkert duidelijk licht (lichtstreep onder de deur + lamp erachter), zichtbaar vanuit de gang.
+            cellarLure = true;
+            StartCoroutine(CellarLure());
             // Klein warm licht in de kelderkamer bij de zekeringkast: het enige licht in het donkere huis, lokt Kevin naar beneden.
             if (engineRoomLight == null)
                 engineRoomLight = Story.MakeLight("Licht kelderkamer", P.fuseBox + Vector3.up * 0.4f, LightType.Point, new Color(1f, 0.6f, 0.25f), 0f, 5f, transform);
@@ -1653,24 +1774,25 @@ public class HomeTogetherGame : MonoBehaviour
 
         if (chosen == "kelder")
         {
-            // Kevin trekt zelf aan de hendel: licht aan. Boven is de kelderdeur ineens dicht.
+            // Kevin zet de stroom terug: de Main Knob schuift snel omhoog (klonk), licht aan. Boven is de kelderdeur ineens dicht.
             flashGrab.enabled = false;
-            lever.localRotation = leverRest * Quaternion.Euler(60f, 0f, 0f);
+            leverTouch.enabled = false;
+            StartCoroutine(SlideKnobUp(0.15f));
             StorySounds.Play("clunk", P.fuseBox, 1f);
             StorySounds.Stop(fuseHum);
-            cellarStrip.intensity = 0f;
+            cellarLure = false;
             LightsBack();
             // Dicht, maar NIET op slot: Kevin staat in de kelder en moet er zelf weer uit kunnen.
             if (cellarDoor != null) { cellarDoor.SwingTo(0f, 400f); cellarDoor.Locked = false; StorySounds.Play("slam", P.cellarDoor, 0.4f); }
             yield return new WaitForSeconds(2f);
             if (cellarDoor != null && !cellarDoor.HasHandles) StartCoroutine(KeepCellarPassable());
-            if (dogInside) StorySounds.Play("bark", P.tree, 0.8f); else StorySounds.Play("creak", Floor(doorInside, 0.5f), 0.8f);
+            if (dogInside) StorySounds.Play("bark", DogSpot + Vector3.up * 0.4f, 0.8f); else StorySounds.Play("creak", Floor(doorInside, 0.5f), 0.8f);
         }
         else
         {
             // Zaklamp: alleen zien waar hij op schijnt. Natte voetstappen in de gang.
             StorySounds.Stop(fuseHum);
-            cellarStrip.intensity = 0f;
+            cellarLure = false;
             if (engineRoomLight != null) engineRoomLight.enabled = false;
             leverTouch.enabled = false;
             if (flashBeam != null) flashBeam.enabled = true;
@@ -1695,7 +1817,7 @@ public class HomeTogetherGame : MonoBehaviour
             }
             yield return new WaitForSeconds(3f);
             StorySounds.Play("creak", Floor(P.tree, 0f), 0.8f);
-            if (dogInside) StorySounds.Play("bark", P.tree, 0.8f);
+            if (dogInside) StorySounds.Play("bark", DogSpot + Vector3.up * 0.4f, 0.8f);
         }
     }
 
@@ -1708,13 +1830,158 @@ public class HomeTogetherGame : MonoBehaviour
         }
     }
 
+    // ---------- Licht achter de kelderdeur (lokken) ----------
+
+    bool cellarLure;
+    Light cellarGlow;
+    Renderer cellarSlit;
+    Color cellarSlitColor = new Color(1f, 0.55f, 0.2f);
+
+    /// <summary>
+    /// Licht achter de kelderdeur, zichtbaar vanuit de gang: een gloeiende streep op de vloer net voor de deur (alsof het
+    /// licht eronderdoor valt, ook zonder lamp zichtbaar), een lampje vlak voor de deur en een sterkere lamp erachter.
+    /// Alles hangt onder dit object, dus Blackout zet het niet uit.
+    /// </summary>
+    void SetupCellarLure()
+    {
+        Vector3 c = cellarDoor != null ? Story.Center(cellarDoor.gameObject) : P.cellarDoor;
+        // Normaal van de deur = zijn dunste as; 'achter' = de kant van de zekeringkast (de kelder).
+        Vector3 n = Story.FlatDir(c, P.fuseBox, -P.forward);
+        float width = 0.8f, thick = 0.12f;
+        if (cellarDoor != null)
+        {
+            var b = Story.Bounds(cellarDoor.gameObject);
+            Vector3 axis = b.size.x < b.size.z ? Vector3.right : Vector3.forward;
+            n = Vector3.Dot(Story.Flat(P.fuseBox - c), axis) >= 0f ? axis : -axis;
+            width = Mathf.Max(b.size.x, b.size.z) * 0.9f;
+            thick = Mathf.Min(b.size.x, b.size.z);
+        }
+        Vector3 floorC = Floor(c, 0f);
+        cellarStrip = Story.MakeLight("Lichtstreep kelder", floorC - n * (thick * 0.5f + 0.25f) + Vector3.up * 0.05f, LightType.Point, cellarSlitColor, 0f, 1.5f, transform);
+        cellarGlow = Story.MakeLight("Licht achter kelderdeur", floorC + n * 0.6f + Vector3.up * 0.4f, LightType.Point, cellarSlitColor, 0f, 4f, transform);
+        var slit = Story.Block("Lichtspleet kelderdeur", PrimitiveType.Cube, floorC - n * (thick * 0.5f + 0.012f) + Vector3.up * 0.008f, Vector3.one, cellarSlitColor, transform, false);
+        slit.transform.rotation = Quaternion.LookRotation(n);
+        slit.transform.localScale = new Vector3(width, 0.012f, 0.02f);
+        cellarSlit = slit.GetComponent<Renderer>();
+        MakeGlowing(cellarSlit, cellarSlitColor);
+        cellarSlit.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        cellarSlit.enabled = false;
+    }
+
+    /// <summary>Onverlicht materiaal (zelf lichtgevend): zichtbaar in het donker, zonder lamp.</summary>
+    static void MakeGlowing(Renderer r, Color color)
+    {
+        var shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader != null)
+        {
+            r.material = new Material(shader);
+            r.material.SetColor("_BaseColor", color);
+            return;
+        }
+        // Geen URP-Unlit in de build: oplichten met emissie op het standaardmateriaal.
+        var m = r.material;
+        m.EnableKeyword("_EMISSION");
+        m.SetColor("_EmissionColor", color * 2f);
+    }
+
+    static void SetGlow(Renderer r, Color color)
+    {
+        if (r == null) return;
+        var m = r.material;
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+        if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", color * 2f);
+    }
+
+    /// <summary>Flakkert de lichten achter de kelderdeur zolang het donker is en de kelder lokt.</summary>
+    IEnumerator CellarLure()
+    {
+        if (cellarSlit != null) cellarSlit.enabled = true;
+        while (cellarLure && !lightsOn)
+        {
+            float k = (0.75f + 0.25f * Mathf.PerlinNoise(Time.time * 4f, 0.3f)) * (UnityEngine.Random.value < 0.02f ? 0.25f : 1f);
+            if (cellarStrip != null) { cellarStrip.intensity = 3f * k; cellarStrip.range = 2.5f; }
+            if (cellarGlow != null) cellarGlow.intensity = 6f * k;
+            SetGlow(cellarSlit, cellarSlitColor * k);
+            yield return null;
+        }
+        if (cellarStrip != null) cellarStrip.intensity = 0f;
+        if (cellarGlow != null) cellarGlow.intensity = 0f;
+        if (cellarSlit != null) cellarSlit.enabled = false;
+    }
+
+    // ---------- Binnendeur op slot (Door_2B (6)) ----------
+
+    VRDoor lockedDoor;
+    float lockedRattleReady;
+
+    /// <summary>
+    /// De deur blijft op slot (VRDoor negeert het vastpakken), maar de klink blijft vast te pakken: dan rammelt de deur
+    /// even en klinkt 'doorlock'. Duwen (met het hoofd tegen de deur lopen) doet hetzelfde.
+    /// </summary>
+    void SetupLockedDoor(VRDoor d)
+    {
+        lockedDoor = d;
+        int handles = 0;
+        foreach (var h in d.GetComponentsInChildren<XRSimpleInteractable>(true))
+        {
+            if (!d.IsHandle(h)) continue;
+            h.enabled = true; // Locked zette de klink uit; VRDoor zelf draait niet zolang hij op slot is
+            h.selectEntered.AddListener(_ => RattleLockedDoor(d));
+            handles++;
+        }
+        StartCoroutine(PushLockedDoor());
+        Debug.Log($"[Home Together] Deur op slot: {d.transform.parent.name}/{d.name} ({handles} klink(en)).");
+    }
+
+    /// <summary>Rammelt de deur die op slot is (ook voor de testbesturing). Geeft false voor andere deuren.</summary>
+    public bool RattleLockedDoor(VRDoor d)
+    {
+        if (d == null || d != lockedDoor) return false;
+        if (Time.time < lockedRattleReady) return true;
+        var clip = StorySounds.Get("doorlock");
+        lockedRattleReady = Time.time + Mathf.Max(1.5f, clip != null ? clip.length : 0f); // geluid niet over elkaar
+        StartCoroutine(Rattle(d));
+        return true;
+    }
+
+    IEnumerator Rattle(VRDoor d)
+    {
+        StorySounds.Play("doorlock", Story.Center(d.gameObject), 0.9f);
+        float[] angles = { 3f, -2f, 1.5f, 0f };
+        foreach (float a in angles)
+        {
+            d.SwingTo(a, 120f);
+            yield return new WaitForSeconds(0.075f);
+        }
+        d.SwingTo(0f, 120f);
+    }
+
+    IEnumerator PushLockedDoor()
+    {
+        while (lockedDoor != null)
+        {
+            if (head != null)
+            {
+                var b = Story.Bounds(lockedDoor.gameObject);
+                Vector3 h = head.position;
+                Vector3 closest = b.ClosestPoint(new Vector3(h.x, Mathf.Clamp(h.y, b.min.y, b.max.y), h.z));
+                if (Story.FlatDist(h, closest) < 0.32f && Looking(b.center, 60f)) RattleLockedDoor(lockedDoor); // ertegen duwen
+            }
+            yield return new WaitForSeconds(0.1f);
+        }
+    }
+
     // 8. Iemand komt binnen.
     IEnumerator Step8_SomeoneComesIn()
     {
         step = "8 Iemand komt binnen";
         yield return WaitFor(() => InLiving() || InKitchen(), 20f);
 
-        // BAM: de achterdeur vliegt open en de stemming start meteen.
+        // Eerst het geluid van inbreken aan de achterdeur ('breakin'); aan het einde ervan vliegt de deur open (BAM)
+        // en start de stemming meteen. Zonder opname gaat de deur meteen open.
+        var breakIn = StorySounds.Play("breakin", Floor(doorOutside, 1.2f), 1f);
+        float breakLen = breakIn != null && breakIn.clip != null ? breakIn.clip.length : 0f;
+        if (breakLen > 0f) yield return new WaitForSeconds(Mathf.Max(0f, breakLen - breakInDoorBeforeEnd));
         OpenBackDoor(500f);
         StorySounds.Play("slam", doorInside + Vector3.up * 1f, 1f);
         var vote = new VoteRun { id = "inbreker" };
@@ -1733,7 +2000,8 @@ public class HomeTogetherGame : MonoBehaviour
                 StartCoroutine(SweepTorch());
             }
             StartCoroutine(Footsteps("step", doorOutside, doorInside, 4, 0.6f, 1f));
-            yield return Story.Walk(rob.transform, doorInside, 0.9f, robAnim, 0.3f);
+            // Hij loopt traag door (met padzoeken) naar de woonkamer terwijl de stemming loopt: Kevin moet snel kiezen.
+            robWalk = StartCoroutine(BurglarToDoorway());
         }
         yield return new WaitUntil(() => vote.done);
 
@@ -1790,6 +2058,69 @@ public class HomeTogetherGame : MonoBehaviour
         choices.Add("inbreker=" + chosen);
     }
 
+
+    Coroutine robWalk;
+
+    /// <summary>
+    /// De inbreker komt recht door de achterdeur binnen en loopt dan (om muren en meubels heen) tot net voor de opening
+    /// van 'robStopAt'. Daar blijft hij staan. Geen route: een waarschuwing, en hij blijft staan (nooit door muren, nooit een sprong).
+    /// </summary>
+    IEnumerator BurglarToDoorway()
+    {
+        // 1. Recht door de open deuropening naar binnen (geen padzoeken: het open deurblad en de deurpost zitten vlakbij).
+        Vector3 inDoor = Floor(doorInside, 0f);
+        Debug.Log($"[Home Together] Inbreker: {rob.transform.position} -> deur binnen {inDoor}");
+        yield return Story.Walk(rob.transform, inDoor, burglarInSpeed, robAnim, -1f);
+        // 2. Daarna alleen tot de opening van 'robStopAt' (Renzo, 30/11): net voor de deuropening, aan zijn kant.
+        var stopObj = Named(robStopAt, doorInside);
+        if (stopObj == null) { Debug.LogWarning($"[Home Together] Inbreker: '{robStopAt}' niet gevonden, hij blijft net binnen de achterdeur."); robWalk = null; yield break; }
+        GameObject frame = null;
+        foreach (var t in stopObj.GetComponentsInChildren<Transform>(true))
+            if (t.name.EndsWith("Frame", StringComparison.OrdinalIgnoreCase) && t.GetComponent<Renderer>() != null) { frame = t.gameObject; break; }
+        var fb = Story.Bounds(frame != null ? frame : stopObj);
+        Vector3 n = fb.size.x < fb.size.z ? Vector3.right : Vector3.forward; // dwars door de opening
+        float side = Vector3.Dot(Story.Flat(rob.transform.position - fb.center), n) >= 0f ? 1f : -1f;
+        Vector3 target = Floor(fb.center + n * side * 0.3f, 0f);
+        List<Vector3> path = null;
+        foreach (float r in new[] { 0.25f, 0.15f, 0.08f })
+            if ((path = Story.FindPath(rob.transform, rob.transform.position, target, r)) != null) break;
+        if (path == null)
+            Debug.LogWarning($"[Home Together] Inbreker: geen route naar de opening van '{robStopAt}' ({target}) vanaf {rob.transform.position}. Hij blijft staan.");
+        else
+        {
+            Debug.Log($"[Home Together] Inbreker naar de opening van '{robStopAt}': " + string.Join(" -> ", path.ConvertAll(v => v.ToString("F2"))));
+            yield return WalkPath(rob.transform, path, burglarInSpeed, robAnim);
+        }
+        Story.Face(rob.transform, fb.center - n * side); // kijkt de opening in
+        robWalk = null;
+    }
+
+    /// <summary>Loopt een al berekende route af (geen nieuwe zoektocht, nooit een sprong). Colliders uit tijdens het lopen.</summary>
+    static IEnumerator WalkPath(Transform who, List<Vector3> path, float speed, Animator anim)
+    {
+        if (anim != null) { anim.speed = 1f; anim.applyRootMotion = false; }
+        var cols = new List<Collider>();
+        foreach (var c in who.GetComponentsInChildren<Collider>()) if (c.enabled && !c.isTrigger) { c.enabled = false; cols.Add(c); }
+        foreach (var point in path)
+        {
+            var p = new Vector3(point.x, who.position.y, point.z);
+            while (who != null && (who.position - p).sqrMagnitude > 0.0025f)
+            {
+                Vector3 dir = p - who.position;
+                if (dir.sqrMagnitude > 0.0001f) who.rotation = Quaternion.Slerp(who.rotation, Quaternion.LookRotation(dir), Time.deltaTime * 8f);
+                who.position = Vector3.MoveTowards(who.position, p, speed * Time.deltaTime);
+                yield return null;
+            }
+        }
+        foreach (var c in cols) if (c != null) c.enabled = true;
+        if (anim != null) anim.speed = 0f;
+    }
+
+    void StopRobWalk()
+    {
+        if (robWalk != null) StopCoroutine(robWalk);
+        robWalk = null;
+    }
 
     // ---------- Kastdeuren ----------
 
@@ -2192,6 +2523,7 @@ public class HomeTogetherGame : MonoBehaviour
     IEnumerator Step9a_Closet(Action<bool> done)
     {
         step = "9a In de kast";
+        StopRobWalk(); // vanaf nu stuurt deze stap de inbreker
         BeginHiding(); // vanaf nu alleen nog rondkijken, hoofd onder de plank
         // Kevin staat in de kast: de deuren gaan zacht dicht tot een kier. Hij kijkt door de spleet naar de gang.
         StorySounds.Play("creak", P.closet, 0.4f, false, null, 1.6f);
@@ -2254,6 +2586,7 @@ public class HomeTogetherGame : MonoBehaviour
     IEnumerator Step9b_Snow(Action<bool> done)
     {
         step = "9b Door de sneeuw";
+        StopRobWalk();
         if (rob != null) rob.SetActive(false);
         yield return new WaitForSeconds(1f);
         StartCoroutine(Follower());
@@ -2297,6 +2630,7 @@ public class HomeTogetherGame : MonoBehaviour
 
         bool success = false;
         yield return Together(label, ok => success = ok);
+        choices.Add("samen=" + (success ? "gelukt" : "mislukt"));
         if (success)
         {
             if (dogInside && dog != null)
@@ -2327,7 +2661,8 @@ public class HomeTogetherGame : MonoBehaviour
         ending = strongSuccess ? "held" : escaped ? "weg" : "cadeau";
         step = "10 Einde: " + ending;
         Debug.Log("[Home Together] Einde: " + ending + " (" + string.Join(", ", choices) + ")");
-        if (Online) StartCoroutine(session.SetEnding(ending));
+        // Het einde gaat pas naar de website als het zwarte eindscherm komt (EndCredits): anders toont het grote scherm
+        // de keuzes al over Kevins beeld terwijl hij het einde nog speelt.
 
         // Zat Kevin in de kast: de deuren zwaaien helemaal open, hij mag eruit.
         if (hidden)
@@ -2455,20 +2790,9 @@ public class HomeTogetherGame : MonoBehaviour
         var spot = Story.MakeLight("Licht op het pakje", Floor(spotPos, 2.2f), LightType.Spot, new Color(1f, 0.85f, 0.6f), 6f, 4f, transform);
         spot.spotAngle = 35f;
         spot.transform.rotation = Quaternion.LookRotation(Vector3.down);
-        var tag = new GameObject("Kaartje", typeof(RectTransform));
-        tag.transform.SetParent(parcel.transform, false);
-        tag.transform.position = parcel.transform.position + Vector3.up * 0.1f;
-        tag.transform.rotation = Quaternion.LookRotation(Story.FlatDir(head.position, parcel.transform.position, P.forward));
-        var tmp = tag.AddComponent<TMPro.TextMeshPro>();
-        tmp.text = "Merry Christmas, kid.";
-        tmp.fontSize = 0.5f;
-        tmp.alignment = TMPro.TextAlignmentOptions.Center;
-        tmp.color = new Color(0.1f, 0.1f, 0.2f);
-        tmp.rectTransform.sizeDelta = new Vector2(0.4f, 0.1f);
-        // Wachten tot Kevin echt bij het pakje staat en ernaar kijkt (het kaartje leest).
+        // Geen tekst in de wereld (Renzo, 30/11): wachten tot Kevin echt bij het pakje staat en ernaar kijkt.
         yield return WaitFor(() => Near(parcel.transform.position, 1.8f) && Looking(parcel.transform.position, 30f), 90f);
-        tag.transform.rotation = Quaternion.LookRotation(Story.FlatDir(head.position, parcel.transform.position, P.forward));
-        yield return new WaitForSeconds(5f);
+        yield return new WaitForSeconds(3f);
         if (tune != null) tune.volume = 0.3f;
         yield return MumComesHome(false);
         StorySounds.Stop(tune);
@@ -2508,7 +2832,7 @@ public class HomeTogetherGame : MonoBehaviour
         }
     }
 
-    /// <summary>Rustig afsluiten: het deuntje, alle lichten doven langzaam, dan de titel in het donker.</summary>
+    /// <summary>Rustig afsluiten: het deuntje, alle lichten doven langzaam, dan het zwarte eindscherm met de keuzeboom.</summary>
     IEnumerator EndCredits()
     {
         var tune = StorySounds.Play("jingle", head.position + Vector3.up * 0.5f, 0.5f, true, head);
@@ -2521,21 +2845,120 @@ public class HomeTogetherGame : MonoBehaviour
             yield return null;
         }
         StorySounds.Stop(tune);
-        // Zwart met de titel (zoals in het plan).
+        // Zwart, met bovenaan de naam van de game en daaronder de hele keuzeboom (het gekozen pad in goud).
+        // Dit is de enige tekst die Kevin ooit ziet. Het grote scherm krijgt het einde nu pas.
         step = "Einde";
         foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) l.enabled = false;
-        var title = new GameObject("Titel Home Together", typeof(RectTransform));
-        title.transform.SetParent(transform, false);
-        title.transform.position = head.position + Story.Flat(head.forward).normalized * 3f;
-        title.transform.rotation = Quaternion.LookRotation(Story.Flat(head.forward).normalized);
-        var text = title.AddComponent<TMPro.TextMeshPro>();
-        text.text = "Home Together";
-        text.fontSize = 3f;
-        text.alignment = TMPro.TextAlignmentOptions.Center;
-        text.color = Color.white;
-        text.rectTransform.sizeDelta = new Vector2(4f, 1f);
-        yield return new WaitForSeconds(20f);
+        var screen = BuildEndScreen();
+        if (Online) StartCoroutine(session.SetEnding(ending));
+        for (float t = 0f; t < endScreenSeconds; t += Time.deltaTime)
+        {
+            KeepEndScreen(screen.transform, t == 0f);
+            yield return null;
+        }
         if (Online) yield return session.EndSession();
+    }
+
+    // ---------- Eindscherm: zwart met de keuzeboom ----------
+
+    static readonly string[] TreeOrder = { "telefoon", "hond", "stroom", "inbreker" };
+
+    /// <summary>Engelse namen voor het eindscherm (vragen, opties uit Options, de samen-actie en de eindes).</summary>
+    static readonly Dictionary<string, string> EndLabels = new Dictionary<string, string>
+    {
+        { "telefoon", "The phone rings" }, { "opnemen", "Answer it" }, { "rinkelen", "Let it ring" },
+        { "hond", "The dog wants in" }, { "binnen", "Let him in" }, { "buiten", "Keep him out" },
+        { "stroom", "The power goes out" }, { "kelder", "Basement" }, { "zaklamp", "Flashlight" },
+        { "inbreker", "Someone breaks in" }, { "kast", "Hide in the closet" }, { "raam", "Out the window" },
+        { "samen", "All together" }, { "gelukt", "It worked" }, { "mislukt", "It failed" },
+        { "einde", "Ending" }, { "held", "Hero of the street" }, { "weg", "Just in time" }, { "cadeau", "The presents are gone" },
+    };
+
+    static readonly Color Gold = new Color(0.96f, 0.77f, 0.26f);
+    static readonly Color Grey = new Color(0.42f, 0.42f, 0.45f);
+    static readonly Color Question = new Color(0.75f, 0.75f, 0.78f);
+    int endLayer;
+
+    static string EndLabel(string id) => EndLabels.TryGetValue(id, out var s) ? s : id;
+
+    GameObject BuildEndScreen()
+    {
+        endLayer = LayerMask.NameToLayer("UI");
+        if (endLayer < 0) endLayer = 5;
+        var root = new GameObject("Eindscherm (keuzeboom)");
+        root.transform.SetParent(transform, false);
+        root.layer = endLayer;
+
+        var picked = new Dictionary<string, string>();
+        foreach (var c in choices)
+        {
+            int eq = c.IndexOf('=');
+            if (eq > 0) picked[c.Substring(0, eq)] = c.Substring(eq + 1);
+        }
+        picked["einde"] = ending;
+
+        var rows = new List<(string id, string[] options)>();
+        foreach (var id in TreeOrder) if (Options.TryGetValue(id, out var o)) rows.Add((id, o));
+        rows.Add(("samen", new[] { "gelukt", "mislukt" }));
+        rows.Add(("einde", new[] { "held", "weg", "cadeau" }));
+
+        EndText(root.transform, "Home Together", new Vector2(0f, 0.98f), 2.4f, Color.white, 3f);
+        float y = 0.62f;
+        foreach (var (id, options) in rows)
+        {
+            picked.TryGetValue(id, out var chosen);
+            EndText(root.transform, EndLabel(id), new Vector2(0f, y), 0.75f, Question, 2.4f);
+            float span = options.Length == 2 ? 1.1f : 0.95f;
+            for (int i = 0; i < options.Length; i++)
+            {
+                float x = (i - (options.Length - 1) * 0.5f) * span;
+                bool on = chosen == options[i];
+                EndText(root.transform, on ? "<b>" + EndLabel(options[i]) + "</b>" : EndLabel(options[i]), new Vector2(x, y - 0.13f), 1.15f, on ? Gold : Grey, span * 0.95f);
+            }
+            y -= 0.30f;
+        }
+        Debug.Log("[Home Together] Eindscherm: " + string.Join(", ", choices) + ", einde=" + ending);
+        return root;
+    }
+
+    void EndText(Transform parent, string text, Vector2 pos, float size, Color color, float width)
+    {
+        var go = new GameObject("Tekst", typeof(RectTransform));
+        go.layer = endLayer;
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        var t = go.AddComponent<TMPro.TextMeshPro>();
+        t.text = text;
+        t.richText = true;
+        t.alignment = TMPro.TextAlignmentOptions.Center;
+        t.color = color;
+        t.enableAutoSizing = true;
+        t.fontSizeMin = size * 0.4f;
+        t.fontSizeMax = size;
+        t.fontSize = size;
+        t.rectTransform.sizeDelta = new Vector2(width, size * 0.16f);
+    }
+
+    /// <summary>
+    /// Houdt het eindscherm voor het hoofd (volgt rustig mee) en alles behalve het scherm zwart: elke camera
+    /// (ook die van het spelerzicht naar het grote scherm) wist naar zwart en tekent alleen de laag van het scherm.
+    /// </summary>
+    void KeepEndScreen(Transform screen, bool snap)
+    {
+        if (head == null || screen == null) return;
+        Vector3 fwd = Story.FlatDir(Vector3.zero, head.forward, P.forward);
+        Vector3 want = head.position + fwd * endScreenDistance + Vector3.up * 0.1f;
+        Quaternion rot = Quaternion.LookRotation(fwd);
+        float k = snap ? 1f : 1f - Mathf.Exp(-2.5f * Time.deltaTime);
+        screen.position = Vector3.Lerp(screen.position, want, k);
+        screen.rotation = Quaternion.Slerp(screen.rotation, rot, k);
+        if (snap || Time.frameCount % 15 == 0)
+            foreach (var cam in FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = Color.black;
+                cam.cullingMask = 1 << endLayer;
+            }
     }
 
     IEnumerator RobLeaves(float speed)

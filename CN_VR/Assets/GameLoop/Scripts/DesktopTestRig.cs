@@ -37,8 +37,7 @@ public class DesktopTestRig : MonoBehaviour
     CharacterController cc;
     DesktopInteractor hand;
     float pitch, fallSpeed;
-    bool showHelp;
-    float helpUntil;
+    bool showHelp; // standaard uit: het scherm toont alleen wat Kevin ziet (Renzo, 30/11)
     string feedback = "";
     float feedbackUntil;
     readonly List<Behaviour> poseDrivers = new List<Behaviour>();
@@ -94,7 +93,6 @@ public class DesktopTestRig : MonoBehaviour
         hand = handGo.AddComponent<DesktopInteractor>();
 
         Active = true;
-        helpUntil = Time.time + 12f;
         Debug.Log("[Home Together] Geen VR-bril: testbesturing met toetsenbord en muis staat aan (H = hulp).");
     }
 
@@ -147,7 +145,7 @@ public class DesktopTestRig : MonoBehaviour
         Vector3 delta = Frozen ? Vector3.zero : (fwd * move.y + right * move.x).normalized * speed * dt;
 
         if (kb.vKey.wasPressedThisFrame) { noclip = !noclip; Noclip = noclip; Say(noclip ? "Door muren lopen: AAN" : "Door muren lopen: UIT"); }
-        if (kb.hKey.wasPressedThisFrame) { showHelp = !(showHelp || Time.time < helpUntil); helpUntil = 0f; }
+        if (kb.hKey.wasPressedThisFrame) showHelp = !showHelp;
 
         if (cc != null && cc.enabled && !noclip)
         {
@@ -268,7 +266,11 @@ public class DesktopTestRig : MonoBehaviour
     }
     void ToggleDoor(VRDoor door)
     {
-        if (door.Locked) { Say(door.name + " zit op slot"); return; }
+        if (door.Locked)
+        {
+            if (game == null || !game.RattleLockedDoor(door)) Say(door.name + " zit op slot");
+            return;
+        }
         if (Mathf.Abs(door.OpenAngle) > 5f) { door.SwingTo(0f, 120f); return; }
         // Open van de speler weg.
         Transform t = door.transform;
@@ -292,16 +294,13 @@ public class DesktopTestRig : MonoBehaviour
 
     void OnGUI()
     {
-        if (cam == null) return;
-        // Richtpunt
+        // Standaard staat er NIETS over het beeld: de monitor toont hetzelfde als de bril (Renzo, 30/11).
+        // Alleen met H (testen zonder bril): richtpunt, korte meldingen en de toetsen. Meldingen staan ook in de Console.
+        if (cam == null || !showHelp) return;
         var c = new Vector2(Screen.width / 2f, Screen.height / 2f);
         GUI.Label(new Rect(c.x - 5, c.y - 12, 20, 24), "+");
-
-        // Geen stap, stemming of uitleg over het verhaal in beeld: dat moet je uit de wereld zelf halen,
-        // net als Kevin in de bril. De stap staat in de Console. Alleen de toetsen, kort bij de start of met H.
         if (Time.time < feedbackUntil)
             GUI.Label(new Rect(c.x - 200, c.y + 30, 400, 24), feedback, new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
-        if (!showHelp && Time.time > helpUntil) return;
         string text =
             "Toetsen (H = tonen/verbergen)\n" +
             "WASD lopen, Shift sneller, rechtermuis = kijken, pijltjes = draaien\n" +

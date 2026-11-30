@@ -6,18 +6,24 @@ using UnityEngine.InputSystem;
 
 // Tutorial op straat (tutorial_scene). ApplicationConnection zet eerst de code op bord 1 en roept Begin() aan
 // zodra het grote scherm gekoppeld is. Elke stap is pas klaar als de speler de actie echt doet:
-//   1. rondkijken (links en rechts)  2. naar bord 2 lopen  3. naar de box wijzen (blauw)
-//   4. grip indrukken (groen)        5. Begin indrukken: IsDone, de game start.
+//   1. rondkijken (links en rechts)  2. naar bord 2 lopen  3. naar de klink van de deur wijzen (blauw)
+//   4. de klink vastpakken (grip) en de deur openduwen/-trekken  5. door de deur lopen  6. Begin indrukken: IsDone.
+// Zonder deur (oude scene met de box): 3. naar de box wijzen, 4. grip indrukken, dan meteen Begin.
 // Editor zonder bril: N = volgende stap.
 public class StreetTutorial : Tutorial
 {
-    enum Step { Idle, Look, Walk, Point, Grip, Begin, Done }
+    enum Step { Idle, Look, Walk, Point, Grip, Through, Begin, Done }
 
     public TutorialSign sign1;
     [Tooltip("Bord 2 met box en Begin-knop; staat uit tot de speler moet lopen")]
     public GameObject station2;
     public TutorialSign sign2;
+    [Tooltip("De klink van de tutorial-deur (of de oude box): blauw als je ernaar wijst, groen als je hem vastpakt")]
     public ColorOnInteract box;
+    [Tooltip("De deur van de tutorial (Renzo, 30/11). Leeg = de oude box-stap.")]
+    public VRDoor door;
+    [Tooltip("Zo ver (graden) moet de deur open staan voor de stap 'deur openen' klaar is")]
+    public float doorOpenAngle = 40f;
     public ColorOnInteract beginButton;
     [Tooltip("Zone bij bord 2: de stap 'lopen' is klaar zodra het hoofd erin staat")]
     public Collider walkZone;
@@ -57,6 +63,7 @@ public class StreetTutorial : Tutorial
         if (station2 != null) station2.SetActive(false);
         if (box != null) box.ResetBox();
         if (beginButton != null) { beginButton.ResetBox(); beginButton.gameObject.SetActive(false); }
+        if (door != null) door.SwingTo(0f, 180f);
         ShowGripHints(false);
         if (started) MovePlayerToStart();
     }
@@ -87,11 +94,21 @@ public class StreetTutorial : Tutorial
                 sign1.Show("", "", "");
                 sign1.gameObject.SetActive(false); // de speler staat nu bij bord 2
                 box.ResetBox(); // wijzen van ver tijdens het lopen telt niet
-                sign2.Show("Point at the box", "", "Aim your hand at the box.");
+                doorCenter = DoorCenter(); // nu staat de deur nog dicht
+                if (door != null) sign2.Show("Point at the door handle", "", "Aim your hand at the handle of the door. It turns blue.");
+                else sign2.Show("Point at the box", "", "Aim your hand at the box.");
                 break;
             case Step.Grip:
                 ShowGripHints(true);
-                sign2.Show("Press GRIP", "", "Squeeze the button under your middle finger, on the inside of the controller. Look at your hand: it's the glowing yellow one.");
+                if (door != null) sign2.Show("Open the door", "", "Grab the handle with GRIP (the button under your middle finger, the glowing yellow one) and keep holding it. Move your hand to push or pull the door open.");
+                else sign2.Show("Press GRIP", "", "Squeeze the button under your middle finger, on the inside of the controller. Look at your hand: it's the glowing yellow one.");
+                break;
+            case Step.Through:
+                ShowGripHints(false);
+                // Aan welke kant van de deur staat de speler nu? Klaar zodra hij aan de andere kant staat.
+                var c = Camera.main;
+                throughSide = c != null ? Flat(c.transform.position - doorCenter).normalized : Vector3.forward;
+                sign2.Show("Walk through", "", "Let go of the handle and walk through the open door.");
                 break;
             case Step.Begin:
                 beginButton.gameObject.SetActive(true);
@@ -126,7 +143,10 @@ public class StreetTutorial : Tutorial
                 if (box.WasHovered) Go(Step.Grip);
                 break;
             case Step.Grip:
-                if (box.WasSelected) Go(Step.Begin);
+                if (door != null ? Mathf.Abs(door.OpenAngle) >= doorOpenAngle : box.WasSelected) Go(door != null ? Step.Through : Step.Begin);
+                break;
+            case Step.Through:
+                if (cam != null && Vector3.Dot(Flat(cam.transform.position - doorCenter), throughSide) < -0.4f) Go(Step.Begin);
                 break;
             case Step.Begin:
                 if (session == null) session = FindFirstObjectByType<SessionClient>();
@@ -140,8 +160,21 @@ public class StreetTutorial : Tutorial
     // Volgende stap zonder de actie (Editor: N). Ook voor testen.
     public void SkipStep()
     {
-        if (step != Step.Idle && step != Step.Done) Go(step + 1);
+        if (step == Step.Idle || step == Step.Done) return;
+        Go(step == Step.Grip && door == null ? Step.Begin : step + 1);
     }
+
+    Vector3 throughSide = Vector3.forward, doorCenter;
+
+    // Midden van de deuropening: het scharnier plus de helft van het dichte deurblad.
+    Vector3 DoorCenter()
+    {
+        if (door == null) return transform.position;
+        var r = door.GetComponent<Renderer>();
+        return r != null ? r.bounds.center : door.transform.position;
+    }
+
+    static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
 
     void ShowGripHints(bool on)
     {
