@@ -22,7 +22,12 @@ public static class TutorialSceneBuilder
         if (view == null) { Debug.LogError("[Tutorial] Open een Scene view en kijk naar de plek op straat waar de speler moet starten."); return; }
 
         var old = GameObject.Find(RootName);
-        if (old != null) Object.DestroyImmediate(old);
+        // De voordeur staat met de hand onder "Tutorial (built)": opnieuw bouwen gooit hem weg.
+        if (old != null && !EditorUtility.DisplayDialog("Rebuild tutorial?",
+                "This replaces '" + RootName + "', including the hand-placed front door under 'Bord 2 (deur)'. You can undo it with Ctrl+Z.",
+                "Rebuild", "Cancel"))
+            return;
+        if (old != null) Undo.DestroyObjectImmediate(old);
 
         // Startplek: midden van de Scene view, op de grond; richting: waar de Scene view naartoe kijkt.
         Physics.SyncTransforms();

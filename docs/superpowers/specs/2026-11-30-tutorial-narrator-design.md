@@ -19,7 +19,7 @@ The narrator only speaks in the tutorial. Inside the house (`demo_city_night`) t
 
 - No narration in the game scene.
 - No nagging reminders when the player is slow (explicitly dropped).
-- No text-to-speech. Lines are recorded audio clips.
+- No speech synthesis at runtime. Lines are audio clips (recorded or generated with TTS by the team) named after the storyboard.
 - The narrator does not spoil the fridge note ("lock all doors"). He only hints that something is off.
 
 ## Constraints
@@ -57,9 +57,9 @@ The narrator only speaks in the tutorial. Inside the house (`demo_city_night`) t
 
 ## Decisions
 
-- **Subtitles:** each line is also shown on the nearest sign, in the small text field. Sign 1 (start) is used for steps 1–2 and sign 2 (next to the door) from step 3 on.
+- **Subtitles:** each line is also shown on the nearest sign, in the small text field. Sign 1 (start) is used up to and including `tut_05_walk` (the player is still there); sign 2 (next to the door) from `tut_06_lights` on.
 - **Viewer count:** in steps 5–6 the title of sign 2 shows "N viewers have joined". The player decides when to walk in. There is no minimum.
-- **Door:** a door built from primitives (frame, leaf on a hinge pivot, handle with `XRSimpleInteractable`) driven by the existing `VRDoor`. It is locked until step 4, so it cannot be opened early.
+- **Door:** the hand-placed door already in `tutorial_scene` (`Bord 2 (deur)/Tutorial-deur`, a `VRDoor` with a wall and doorway, handle with `ColorOnInteract`). The builder does not build a door. The door is locked until step 4, so it cannot be opened early. Walking through is detected when the head is 0.4 m past the door centre, measured away from the street start.
 - **Timing:** a line lasts its clip length + 0.4 s. Without a clip it lasts `1.5 + 0.06 s × characters`.
 - **Narrator audio:** 2D (`spatialBlend = 0`), so the voice is "in your head" and not tied to a spot.
 - **Session lost mid-tutorial:** same as now. Stop narration, close and lock the door, and move the player back to the start.
@@ -73,5 +73,4 @@ The narrator only speaks in the tutorial. Inside the house (`demo_city_night`) t
 
 ## Open (user)
 
-- **Real house:** the door is a free-standing frame at the end of the street. To make "that dark one is yours" literal, move the door group against a house facade by hand after building.
-- **Who records the 12 lines.**
+- **Who makes the 12 clips:** the team generates them with TTS.
