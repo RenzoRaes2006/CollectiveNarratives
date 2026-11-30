@@ -239,23 +239,32 @@ public class SessionTests
     }
 
     [Fact]
-    public async Task Frames_are_throttled_and_go_stale()
+    public async Task Frames_are_throttled_and_pushed_to_the_screens()
     {
         var s = await Make.PairedSession(_time, _events);
         byte[] a = [0xFF, 0xD8, 0xFF, 1], b = [0xFF, 0xD8, 0xFF, 2];
 
-        Assert.True(s.SetFrame(a));
-        Assert.False(s.SetFrame(b)); // te snel na het vorige
+        Assert.True(await s.SetFrame(a, null));
+        Assert.False(await s.SetFrame(b, null)); // te snel na het vorige
         _time.Advance(TimeSpan.FromMilliseconds(50));
-        Assert.True(s.SetFrame(b));
-        Assert.Same(b, s.GetFrame());
-
-        _time.Advance(TimeSpan.FromSeconds(6)); // game stuurt niets meer
-        Assert.Null(s.GetFrame());
+        Assert.True(await s.SetFrame(b, null));
+        Assert.Equal([a, b], _events.Frames);
 
         await s.End();
         _time.Advance(TimeSpan.FromSeconds(1));
-        Assert.False(s.SetFrame(a));
+        Assert.False(await s.SetFrame(a, null));
+    }
+
+    [Fact]
+    public async Task Frames_that_arrive_late_are_dropped()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        byte[] newer = [0xFF, 0xD8, 0xFF, 2], older = [0xFF, 0xD8, 0xFF, 1];
+
+        Assert.True(await s.SetFrame(newer, 200));
+        _time.Advance(TimeSpan.FromMilliseconds(50));
+        Assert.False(await s.SetFrame(older, 100)); // ingehaald onderweg: niet terug in de tijd
+        Assert.Equal([newer], _events.Frames);
     }
 
     [Fact]

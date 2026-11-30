@@ -214,16 +214,16 @@ Fouten (onbekende keuze, sessie afgelopen, ...) komen terug als foutmelding op d
 - Maximum 2 uur per sessie.
 - Alles in het geheugen van de server: een herstart wist lopende sessies. **Niet deployen tijdens een voorstelling.**
 
-## Zicht van de speler (HTTP, niet via de hub)
+## Zicht van de speler
 
-De beelden gaan niet via SignalR: dat zou base64 en grote berichten betekenen. Gewone HTTP is eenvoudiger en sneller.
+De game uploadt via HTTP (geen base64, geen grote berichten naar de hub). De server duwt elk beeld meteen via de hub naar de grote schermen, zodat die niet hoeven te pollen.
 
-| URL | Wie | Wat |
+| Wat | Wie | |
 |---|---|---|
-| `POST /api/sessions/{code}/frame` | game | Body: één JPEG (`Content-Type: image/jpeg`, max. 300 KB). Header `X-Game-Token: <gameToken>`. Antwoord 204; 429 = te snel na het vorige beeld (max. 25 per seconde), gewoon het volgende sturen. |
-| `GET /api/sessions/{code}/frame.jpg` | groot scherm | Het nieuwste beeld, of 204 als er al 5 s geen is. |
+| `POST /api/sessions/{code}/frame` | game | Body: één JPEG (`Content-Type: image/jpeg`, max. 300 KB). Header `X-Game-Token: <gameToken>`. Optioneel `X-Frame-Seq: <oplopend getal>`: een beeld met een lager nummer dan het vorige valt weg (meerdere uploads tegelijk kunnen elkaar inhalen). Antwoord 204 zodra het beeld naar de schermen vertrokken is; 429 = te snel na het vorige beeld (max. 25 per seconde) of ingehaald, gewoon het volgende sturen. |
+| Hub-event `Frame` | groot scherm | De JPEG als base64-string. |
 
-`/screen` haalt ongeveer 8 beelden per seconde op en toont ze groot. Komt er 3 s niets, dan weer het titelbeeld. Samen-actie en einde liggen er bovenop. Testen zonder Unity: op `/host` het vakje “Nep-spelerzicht sturen” aanvinken.
+De game stuurt standaard 15 beelden per seconde, met tot 3 uploads tegelijk. `/screen` toont ze groot. Komt er 3 s niets, dan weer het titelbeeld. Samen-actie en einde liggen er bovenop. Testen zonder Unity: op `/host` het vakje “Nep-spelerzicht sturen” aanvinken.
 
 ## Nog niet gebouwd
 

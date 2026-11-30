@@ -187,7 +187,7 @@
         keepAwake();
 
         hub = startHub({
-          on: { State: render, SessionEnded: onEnded, SessionMoved: (e) => location.replace(`/screen/${e.code}`) },
+          on: { State: render, Frame: showFrame, SessionEnded: onEnded, SessionMoved: (e) => location.replace(`/screen/${e.code}`) },
           onStatus: (online) => {
             setStatus($("status"), online, "Connected", "Connection lost, retrying...");
             if (online) hubOnline = true;
@@ -266,7 +266,6 @@
         updateMainView();
         if (s.ending) renderEnding(s);
         else if (s.together.active) renderTogether(s.together);
-        pollFrames();
 
         // Stemming rechts
         $("vote-active").hidden = !s.active;
@@ -302,8 +301,7 @@
       }
 
       // ---------- Zicht van de speler ----------
-      // Haalt telkens het nieuwste beeld op (± 15 per seconde). Komt er 3 s niets, dan weer het titelbeeld.
-      let polling = false;
+      // De server duwt elk beeld via de hub (± 15 per seconde, base64-JPEG). Komt er 3 s niets, dan weer het titelbeeld.
       let lastFrameAt = 0;
       let hadVideo = false; // ooit beeld gehad: valt het daarna weg, dan is er iets mis
 
@@ -317,30 +315,12 @@
         $("view-title").hidden = !!overlay || hasVideo();
       }
 
-      async function pollFrames() {
-        if (polling || !code) return;
-        polling = true;
-        const img = $("view-video");
-        while (!finished) {
-          const started = performance.now();
-          let got = false;
-          try {
-            const res = await fetch(`/api/sessions/${code}/frame.jpg`, { cache: "no-store" });
-            if (res.status === 200) {
-              const url = URL.createObjectURL(await res.blob());
-              const previous = img.src;
-              img.onload = () => previous.startsWith("blob:") && URL.revokeObjectURL(previous);
-              img.src = url;
-              lastFrameAt = Date.now();
-              hadVideo = true;
-              got = true;
-            }
-          } catch {}
-          updateMainView();
-          const wait = got ? Math.max(0, 66 - (performance.now() - started)) : 1000;
-          await new Promise((r) => setTimeout(r, wait));
-        }
-        polling = false;
+      function showFrame(jpegBase64) {
+        if (finished) return;
+        $("view-video").src = "data:image/jpeg;base64," + jpegBase64;
+        lastFrameAt = Date.now();
+        hadVideo = true;
+        updateMainView();
       }
 
       function tally(el, options, winner) {
@@ -395,6 +375,7 @@
 
       setInterval(() => {
         updateTrouble();
+        if (state) updateMainView(); // beeld weggevallen: terug naar het titelbeeld
         if (state && state.active) {
           const left = Math.max(0, voteEndsAt - Date.now());
           $("vote-bar").style.width = (left / (state.vote.seconds * 1000)) * 100 + "%";

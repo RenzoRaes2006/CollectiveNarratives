@@ -120,7 +120,7 @@ public static class WebApp
             return Results.File(new PngByteQRCode(data).GetGraphic(20), "image/png");
         });
 
-        // Zicht van de speler (fase 5a): de game POST een JPEG met zijn gameToken, het grote scherm haalt het nieuwste op.
+        // Zicht van de speler (fase 5a): de game POST een JPEG met zijn gameToken, de server duwt het via de hub naar de schermen.
         app.MapPost("/api/sessions/{code}/frame", async (string code, HttpRequest request, SessionStore store) =>
         {
             if (!store.TryGet(code, out var session)) return Results.NotFound();
@@ -131,19 +131,8 @@ public static class WebApp
             var jpeg = new byte[length];
             await request.Body.ReadExactlyAsync(jpeg);
             if (jpeg.Length < 3 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 || jpeg[2] != 0xFF) return Results.BadRequest(); // geen JPEG
-            return session.SetFrame(jpeg) ? Results.NoContent() : Results.StatusCode(429);
-        });
-
-        app.MapGet("/api/sessions/{code}/frame.jpg", (string code, HttpContext http, SessionStore store, JoinGuard guard) =>
-        {
-            string ip = http.Connection.RemoteIpAddress?.ToString() ?? "?";
-            if (!store.TryGet(code, out var session))
-            {
-                guard.RecordFailure(ip);
-                return Results.NotFound();
-            }
-            http.Response.Headers.CacheControl = "no-store";
-            return session.GetFrame() is { } jpeg ? Results.File(jpeg, "image/jpeg") : Results.NoContent();
+            long? seq = long.TryParse(request.Headers["X-Frame-Seq"].ToString(), out var n) ? n : null; // optioneel (oude builds, /host)
+            return await session.SetFrame(jpeg, seq) ? Results.NoContent() : Results.StatusCode(429);
         });
 
         // Ingebouwde keuzes, voor de hostpagina (nep-game).

@@ -17,6 +17,9 @@ public interface ISessionEvents
 
     // Dezelfde game startte een nieuwe sessie: naar de schermen, en naar de telefoons alleen als die mee mogen.
     Task Moved(string code, string nextCode, bool phonesToo);
+
+    // Naar de grote schermen: het nieuwste beeld van de speler (JPEG).
+    Task Frame(string code, byte[] jpeg);
 }
 
 // Fout die de game of een browser te zien krijgt (de hub maakt er een HubException van).
@@ -432,32 +435,30 @@ public sealed class Session
 
     // ---------- Zicht van de speler (fase 5a) ----------
 
-    // De game stuurt een paar keer per seconde een JPEG; het grote scherm haalt telkens het nieuwste op.
+    // De game stuurt een paar keer per seconde een JPEG; de server duwt elk beeld meteen door naar de grote schermen.
     public static readonly TimeSpan MinFrameInterval = TimeSpan.FromMilliseconds(40); // max. 25 beelden per seconde
-    public static readonly TimeSpan FrameMaxAge = TimeSpan.FromSeconds(5); // ouder: geen beeld meer tonen
 
-    byte[]? _frame;
     DateTimeOffset _frameAt;
+    long _frameSeq = long.MinValue;
 
-    // false: te snel na het vorige beeld, of de sessie is afgelopen.
-    public bool SetFrame(byte[] jpeg)
+    // seq: oplopend nummer van de game. Er kunnen meerdere beelden tegelijk onderweg zijn; een ingehaald beeld valt weg.
+    // false: te snel na het vorige beeld, ingehaald, of de sessie is afgelopen.
+    public async Task<bool> SetFrame(byte[] jpeg, long? seq)
     {
         var now = _time.GetUtcNow();
         lock (_lock)
         {
             if (_phase == SessionPhase.Ended || now - _frameAt < MinFrameInterval) return false;
-            _frame = jpeg;
+            if (seq is { } n)
+            {
+                if (n <= _frameSeq) return false;
+                _frameSeq = n;
+            }
             _frameAt = now;
-            return true;
         }
-    }
-
-    // Het nieuwste beeld, of null als er (al een tijdje) geen is.
-    public byte[]? GetFrame()
-    {
-        var now = _time.GetUtcNow();
-        lock (_lock)
-            return _frame is not null && now - _frameAt <= FrameMaxAge ? _frame : null;
+        // Pas antwoorden als het beeld vertrokken is: een traag scherm remt zo de game af in plaats van alles op te stapelen.
+        await _events.Frame(Code, jpeg);
+        return true;
     }
 
     // ---------- Einde ----------

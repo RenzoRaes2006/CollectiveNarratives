@@ -9,10 +9,14 @@ using UnityEngine.SceneManagement;
 // Fase 5a: het zicht van de speler op het grote scherm.
 // Een extra camera volgt het hoofd (iets afgevlakt, minder schokkerig voor het publiek) en rendert op 720p met 4x MSAA,
 // alleen op de momenten dat er een beeld verstuurd wordt (standaard 15 per seconde). Dat beeld gaat als JPEG naar
-// POST <server>/api/sessions/{code}/frame; /screen haalt telkens het nieuwste op.
+// POST <server>/api/sessions/{code}/frame; de server duwt het via SignalR meteen door naar /screen.
 // Kost het te veel op de Quest (framedrops)? Zet streamEnabled uit, of verlaag fps of resolutie.
 public class PlayerViewStreamer : MonoBehaviour
 {
+    // Uploads die tegelijk onderweg mogen zijn: zo hangt de fps niet af van de ping naar de server.
+    // Een const, geen public veld, zodat de scenes niet veranderen.
+    const int MaxUploads = 3;
+
     public SessionClient sessionClient;
     [Tooltip("Uit = geen extra camera en geen netwerkverkeer")]
     public bool streamEnabled = true;
@@ -34,7 +38,8 @@ public class PlayerViewStreamer : MonoBehaviour
     RenderTexture _resolved; // zonder MSAA, om uit te lezen
     Texture2D _cpuTexture; // alleen als het toestel geen AsyncGPUReadback kan
     float _next;
-    bool _busy;
+    bool _busy;      // vastleggen + JPEG maken
+    int _uploads;    // uploads onderweg
 
     void Awake()
     {
@@ -42,7 +47,14 @@ public class PlayerViewStreamer : MonoBehaviour
     }
 
     void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
-    void OnDisable() => SceneManager.sceneLoaded -= OnSceneLoaded;
+    void OnDisable()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        // Lopende coroutines tellen anders nooit af, en dan stopt de stream na een heractivering.
+        StopAllCoroutines();
+        _busy = false;
+        _uploads = 0;
+    }
 
     // Na een scenewissel (de sessie gaat mee) de instellingen van de nieuwe hoofdcamera overnemen, zoals skybox en culling.
     void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -77,7 +89,7 @@ public class PlayerViewStreamer : MonoBehaviour
         _cam.transform.position = head.position;
         _cam.transform.rotation = Quaternion.Slerp(_cam.transform.rotation, head.rotation, 1f - Mathf.Exp(-followSpeed * Time.unscaledDeltaTime));
 
-        if (!_busy && Time.unscaledTime >= _next)
+        if (!_busy && _uploads < MaxUploads && Time.unscaledTime >= _next)
         {
             _next = Time.unscaledTime + 1f / framesPerSecond;
             StartCoroutine(CaptureAndSend());
@@ -110,6 +122,8 @@ public class PlayerViewStreamer : MonoBehaviour
     IEnumerator CaptureAndSend()
     {
         _busy = true;
+        // Oplopend nummer (ms sinds de start): de server gooit een beeld weg dat onderweg ingehaald werd.
+        long seq = (long)(Time.realtimeSinceStartupAsDouble * 1000);
 
         // De camera rendert alleen in deze ene frame.
         _cam.enabled = true;
@@ -145,20 +159,25 @@ public class PlayerViewStreamer : MonoBehaviour
         var encode = Task.Run(() => ImageConversion.EncodeArrayToJPG(pixels, GraphicsFormat.R8G8B8A8_SRGB, (uint)w, (uint)h, 0, quality));
         yield return new WaitUntil(() => encode.IsCompleted);
         var session = sessionClient.Session;
-        if (encode.IsFaulted || session == null)
-        {
-            _busy = false;
-            yield break;
-        }
+        _busy = false;
+        if (encode.IsFaulted || session == null) yield break;
 
-        using (var req = new UnityWebRequest($"{sessionClient.ServerUrl}/api/sessions/{session.code}/frame", "POST"))
+        // Niet wachten op de upload: het volgende beeld mag al vastgelegd worden.
+        StartCoroutine(Upload(encode.Result, $"{sessionClient.ServerUrl}/api/sessions/{session.code}/frame", session.gameToken, seq));
+    }
+
+    IEnumerator Upload(byte[] jpeg, string url, string gameToken, long seq)
+    {
+        _uploads++;
+        using (var req = new UnityWebRequest(url, "POST"))
         {
-            req.uploadHandler = new UploadHandlerRaw(encode.Result) { contentType = "image/jpeg" };
+            req.uploadHandler = new UploadHandlerRaw(jpeg) { contentType = "image/jpeg" };
             req.downloadHandler = new DownloadHandlerBuffer();
-            req.SetRequestHeader("X-Game-Token", session.gameToken);
+            req.SetRequestHeader("X-Game-Token", gameToken);
+            req.SetRequestHeader("X-Frame-Seq", seq.ToString());
             req.timeout = 2;
             yield return req.SendWebRequest();
-            // 429 = net te snel na het vorige beeld: geen probleem.
+            // 429 = te snel na het vorige beeld, of ingehaald door een nieuwer beeld: geen probleem.
             if (req.result != UnityWebRequest.Result.Success && req.responseCode != 429)
             {
                 if (LastError != req.error) Debug.LogWarning("[PlayerViewStreamer] Failed to send frame: " + req.error);
@@ -166,6 +185,6 @@ public class PlayerViewStreamer : MonoBehaviour
             }
             else LastError = "";
         }
-        _busy = false;
+        _uploads--;
     }
 }

@@ -25,6 +25,10 @@ public sealed class HubSessionEvents(IHubContext<SessionHub> hub) : ISessionEven
     public Task Moved(string code, string nextCode, bool phonesToo) =>
         hub.Clients.Groups(phonesToo ? [HubGroups.Screens(code), HubGroups.Phones(code)] : [HubGroups.Screens(code)])
             .SendAsync("SessionMoved", new SessionMovedEvent(nextCode));
+
+    // byte[] gaat als base64-string (JSON-protocol).
+    public Task Frame(string code, byte[] jpeg) =>
+        hub.Clients.Group(HubGroups.Screens(code)).SendAsync("Frame", jpeg);
 }
 
 // Fouten uit een sessie (bv. "Onbekende keuze") gaan als nette foutmelding naar de aanroeper.
