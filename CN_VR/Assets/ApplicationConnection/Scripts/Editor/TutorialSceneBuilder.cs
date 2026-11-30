@@ -6,7 +6,7 @@ using UnityEngine;
 
 // Menu: Collective Narratives > Build tutorial street here
 // Zet de tutorial in de open scene (tutorial_scene): XR-rig, twee borden, verteller, loopzone,
-// onzichtbare muren, GRIP-aanduiding op de controllers, daglicht en de build settings.
+// onzichtbare muren, GRIP-aanduiding op de controllers en de build settings. Licht (nacht) blijft zoals de scene het heeft.
 // Alles staat onder "Tutorial (built)" en vertrekt vanaf het midden van de Scene view (kijkrichting = straatrichting).
 // Opnieuw uitvoeren vervangt de vorige versie. Daarna kan je alles nog met de hand verschuiven.
 public static class TutorialSceneBuilder
@@ -42,7 +42,6 @@ public static class TutorialSceneBuilder
         var rig = BuildRig(root.transform);
         var tutorial = BuildTutorial(root.transform, rig);
         BuildWalls(root.transform);
-        SetDaylight();
         AddToBuildSettings();
 
         EditorSceneManager.MarkSceneDirty(root.scene);
@@ -118,7 +117,6 @@ public static class TutorialSceneBuilder
         station.transform.SetParent(root, false);
         station.transform.localPosition = new Vector3(0f, 0f, 13f);
         street.station2 = station;
-        street.sign2 = Sign(station.transform, "Bord 2", new Vector3(0f, 1.6f, 0f));
         Debug.LogWarning("[Tutorial] Zet nog een voordeur (VRDoor) onder 'Bord 2 (deur)' en vul StreetTutorial.door en .handle in.");
 
         var zone = new GameObject("Loopzone");
@@ -192,37 +190,6 @@ public static class TutorialSceneBuilder
         go.transform.SetParent(parent, false);
         go.transform.localPosition = localPos;
         go.AddComponent<BoxCollider>().size = size;
-    }
-
-    // ---------- Daglicht ----------
-
-    static void SetDaylight()
-    {
-        RenderSettings.skybox = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Skybox.mat");
-        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Skybox;
-        RenderSettings.ambientIntensity = 1f;
-        RenderSettings.fog = false;
-
-        var lights = Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-        var sun = lights.FirstOrDefault(l => l.type == LightType.Directional);
-        if (sun == null) sun = new GameObject("Zon").AddComponent<Light>();
-        sun.type = LightType.Directional;
-        sun.enabled = true;
-        sun.gameObject.SetActive(true);
-        sun.intensity = 1.3f;
-        sun.color = new Color(1f, 0.96f, 0.88f);
-        sun.shadows = LightShadows.Soft;
-        sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
-        RenderSettings.sun = sun;
-
-        int off = 0;
-        foreach (var l in lights)
-        {
-            if (l == sun) continue;
-            if (l.enabled) { l.enabled = false; off++; }
-        }
-        DynamicGI.UpdateEnvironment();
-        Debug.Log($"[Tutorial] Daglicht: zon aangepast, {off} nachtlampen uit.");
     }
 
     // ---------- Build settings ----------

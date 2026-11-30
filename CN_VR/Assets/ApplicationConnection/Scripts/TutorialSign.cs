@@ -21,19 +21,6 @@ public class TutorialSign : MonoBehaviour
         small.text = smallText;
     }
 
-    // Alleen de kleine tekst (ondertitel van de verteller); titel en grote tekst blijven staan.
-    public void SetSubtitle(string smallText)
-    {
-        if (title == null) Build();
-        small.text = smallText;
-    }
-
-    public void SetTitle(string titleText)
-    {
-        if (title == null) Build();
-        title.text = titleText;
-    }
-
     void Build()
     {
         if (title != null) return;

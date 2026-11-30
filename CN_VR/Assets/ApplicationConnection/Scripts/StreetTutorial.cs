@@ -3,6 +3,8 @@ using System.Collections;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.Serialization;
+using UnityEngine.UI;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -31,14 +33,16 @@ public class StreetTutorial : Tutorial
         ("tut_09_audience", "One more thing, Kevin. You are not alone tonight. A room full of people is watching you, and they will decide what happens next."),
         ("tut_10_wisely", "They don't always choose wisely."),
         ("tut_11_inside", "Step inside when you're ready."),
+        ("tut_13_luck", "Good luck, Kevin. I hear there have been burglars in the neighbourhood."),
         ("tut_12_merry", "Merry Christmas, Kevin."),
     };
 
     public TutorialSign sign1;
-    [Tooltip("Bord 2 met de voordeur; staat uit tot de speler het huis ziet")]
+    [Tooltip("Spullen bij de voordeur (loopzone); staan uit tot de speler het huis ziet")]
     public GameObject station2;
-    public TutorialSign sign2;
     public Narrator narrator;
+    [Tooltip("Pijl boven het huis; staat aan van 'that dark one is yours' tot de deur open is")]
+    public GameObject homeArrow;
     [Tooltip("De voordeur (VRDoor). Op slot tot de verteller zegt dat je hem mag openen.")]
     public VRDoor door;
     [Tooltip("Klink van de deur: blauw als je ernaar wijst")]
@@ -55,6 +59,7 @@ public class StreetTutorial : Tutorial
     float startYaw, minYaw, maxYaw;
     bool skipWait;
     Vector3 doorCenter;
+    GameObject fade;
     SessionClient session;
 
     public override TutorialSign Sign => sign1;
@@ -71,7 +76,7 @@ public class StreetTutorial : Tutorial
     {
         IsDone = false;
         StopAllCoroutines();
-        if (sign1 != null) sign1.Show("", "", ""); // de koppelcode weg: vanaf nu alleen de verteller
+        if (sign1 != null) sign1.gameObject.SetActive(false); // de koppelcode weg: vanaf nu alleen de verteller (ondertitels)
         StartCoroutine(Run());
     }
 
@@ -82,9 +87,11 @@ public class StreetTutorial : Tutorial
         bool started = step != Step.Idle;
         step = Step.Idle;
         if (narrator != null) narrator.Stop();
+        AllowWalking(true);
+        if (fade != null) Destroy(fade);
         if (sign1 != null) { sign1.gameObject.SetActive(true); sign1.Show("", "", ""); } // de nieuwe code komt hier
-        if (sign2 != null) sign2.Show("", "", "");
         if (station2 != null) station2.SetActive(false);
+        if (homeArrow != null) homeArrow.SetActive(false);
         if (handle != null) handle.ResetBox();
         if (door != null) { door.SwingTo(0f, 180f); door.Locked = true; }
         ShowGripHints(false);
@@ -94,53 +101,67 @@ public class StreetTutorial : Tutorial
     IEnumerator Run()
     {
         step = Step.Intro;
-        yield return Say(0, sign1);
-        yield return Say(1, sign1);
+        yield return Say(0);
+        yield return Say(1);
 
         step = Step.Look;
         var cam = Camera.main;
         startYaw = cam != null ? cam.transform.eulerAngles.y : 0f;
         minYaw = maxYaw = 0f;
-        yield return Say(2, sign1);
+        yield return Say(2);
         yield return WaitFor(() => LookedAround(minYaw, maxYaw, lookThreshold));
         if (station2 != null) station2.SetActive(true); // nu ziet de speler zijn huis
+        if (homeArrow != null) homeArrow.SetActive(true);
         if (door != null) door.Locked = true;
-        yield return Say(3, sign1);
+        yield return Say(3);
 
         step = Step.Walk;
-        yield return Say(4, sign1); // de speler staat nog bij bord 1
+        yield return Say(4);
         yield return WaitFor(() => walkZone == null || (Camera.main != null && walkZone.bounds.Contains(Camera.main.transform.position)));
-        sign1.Show("", "", "");
-        sign1.gameObject.SetActive(false); // vanaf hier praat de verteller op bord 2, naast de deur
 
         step = Step.Door;
         doorCenter = DoorCenter(); // nu staat de deur nog dicht
-        yield return Say(5, sign2);
+        yield return Say(5);
         if (door != null) door.Locked = false;
         if (handle != null) handle.ResetBox(); // wijzen van ver tijdens het lopen telt niet
         ShowGripHints(true);
-        yield return Say(6, sign2);
+        yield return Say(6);
         yield return WaitFor(() => door == null || Mathf.Abs(door.OpenAngle) > doorOpenAngle);
         ShowGripHints(false);
-        yield return Say(7, sign2);
+        if (homeArrow != null) homeArrow.SetActive(false);
+        yield return Say(7);
 
         step = Step.Audience;
-        yield return Say(8, sign2);
-        yield return Say(9, sign2);
-        yield return Say(10, sign2);
+        yield return Say(8);
+        yield return Say(9);
+        yield return Say(10);
 
         step = Step.Inside;
         yield return WaitFor(WentThrough);
-        yield return Say(11, sign2);
+        yield return Say(11);
+        yield return Say(12);
+        yield return FadeOut(1.5f); // binnen: beeld naar zwart, dan laadt het huis
 
         step = Step.Done;
         IsDone = true;
     }
 
-    IEnumerator Say(int i, TutorialSign sign)
+    // Tijdens een zin kan de speler niet lopen (wel rondkijken en draaien): zo staat niemand al binnen
+    // terwijl de verteller nog bezig is.
+    IEnumerator Say(int i)
     {
         if (narrator == null) yield break;
-        yield return narrator.Say(Lines[i].clip, Lines[i].line, sign);
+        AllowWalking(false);
+        yield return narrator.Say(Lines[i].clip, Lines[i].line);
+        AllowWalking(true);
+    }
+
+    static void AllowWalking(bool on)
+    {
+        var origin = FindFirstObjectByType<XROrigin>();
+        if (origin == null) return;
+        foreach (var m in origin.GetComponentsInChildren<ContinuousMoveProvider>(true)) m.enabled = on; // linker stick
+        foreach (var m in origin.GetComponentsInChildren<ConstrainedMoveProvider>(true)) m.enabled = on; // grab move
     }
 
     IEnumerator WaitFor(Func<bool> done)
@@ -162,11 +183,11 @@ public class StreetTutorial : Tutorial
             minYaw = Mathf.Min(minYaw, yaw);
             maxYaw = Mathf.Max(maxYaw, yaw);
         }
-        if ((step == Step.Audience || step == Step.Inside) && sign2 != null)
+        if ((step == Step.Audience || step == Step.Inside) && narrator != null)
         {
             if (session == null) session = FindFirstObjectByType<SessionClient>();
             int viewers = session != null ? session.Viewers : 0;
-            sign2.SetTitle($"{viewers} {(viewers == 1 ? "viewer has" : "viewers have")} joined");
+            narrator.SetInfo($"{viewers} {(viewers == 1 ? "viewer is" : "viewers are")} watching");
         }
     }
 
@@ -176,6 +197,32 @@ public class StreetTutorial : Tutorial
         if (step == Step.Idle || step == Step.Done) return;
         if (narrator != null) narrator.Skip();
         skipWait = true;
+    }
+
+    // Zwart vlak vlak voor de ogen (kind van de camera) dat langzaam dichtgaat.
+    IEnumerator FadeOut(float seconds)
+    {
+        var cam = Camera.main;
+        if (cam == null) yield break;
+        fade = new GameObject("Fade", typeof(Canvas));
+        fade.transform.SetParent(cam.transform, false);
+        fade.transform.localPosition = new Vector3(0f, 0f, 0.2f);
+        var canvas = fade.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.sortingOrder = 1000;
+        var rt = (RectTransform)fade.transform;
+        rt.sizeDelta = new Vector2(100f, 100f);
+        rt.localScale = Vector3.one * 0.01f; // 1 x 1 m op 20 cm: dekt het hele zicht
+        var black = new GameObject("Zwart", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        black.transform.SetParent(fade.transform, false);
+        black.rectTransform.sizeDelta = rt.sizeDelta;
+        black.raycastTarget = false;
+        for (float t = 0f; t < seconds; t += Time.deltaTime)
+        {
+            black.color = new Color(0f, 0f, 0f, t / seconds);
+            yield return null;
+        }
+        black.color = Color.black;
     }
 
     // Door de deur: het hoofd staat aan de andere kant van de deuropening dan de start van de straat.
