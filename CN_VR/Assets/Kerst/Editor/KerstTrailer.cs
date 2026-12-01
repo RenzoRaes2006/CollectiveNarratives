@@ -39,8 +39,8 @@ public static class KerstTrailer
             p0 = new Vector3(15.2f, 0.95f, -23.1f), p1 = new Vector3(15.7f, 1.7f, -22.7f), l0 = new Vector3(17.26f, 0.9f, -20.69f), l1 = new Vector3(17.26f, 1.7f, -20.69f) },
         new Shot { name = "06_briefje", scene = City, from = 840, to = 930, fov0 = 50, fov1 = 44,
             p0 = new Vector3(-255.3f, 7.5f, -50.1f), p1 = new Vector3(-255.5f, 7.55f, -49.5f), l0 = new Vector3(-255.68f, 7.62f, -48.9f), l1 = new Vector3(-255.68f, 7.62f, -48.9f) },
-        new Shot { name = "07_buiten", scene = City, from = 930, to = 1020, snow = true, fov0 = 46, fov1 = 42,
-            p0 = new Vector3(-254.8f, 7.25f, -36.2f), p1 = new Vector3(-256.2f, 7.25f, -37.6f), l0 = new Vector3(-260.2f, 7.1f, -42.5f), l1 = new Vector3(-260.2f, 7.2f, -42.5f) },
+        new Shot { name = "07_busje", scene = City, from = 930, to = 1020, snow = true, fov0 = 50, fov1 = 46,
+            p0 = new Vector3(-274.6f, 7.2f, -60.5f), p1 = new Vector3(-275.4f, 7.25f, -59.2f), l0 = new Vector3(-277.6f, 7.2f, -52.6f), l1 = new Vector3(-277.6f, 7.3f, -52.6f) },
         new Shot { name = "08_eetkamer", scene = Home, from = 1020, to = 1110, fov0 = 60, fov1 = 57,
             p0 = new Vector3(19.1f, 1.68f, -26.6f), p1 = new Vector3(19.8f, 1.55f, -27.3f), l0 = new Vector3(22.7f, 0.95f, -29.5f), l1 = new Vector3(22.7f, 0.9f, -29.5f) },
         new Shot { name = "09_voordeur", scene = City, from = 1110, to = 1200, snow = true, fov0 = 50, fov1 = 44,
@@ -49,8 +49,8 @@ public static class KerstTrailer
             p0 = new Vector3(22.25f, 1.62f, -22.3f), p1 = new Vector3(21.9f, 1.56f, -22.7f), l0 = new Vector3(17.5f, 1.0f, -24.5f), l1 = new Vector3(17.5f, 1.0f, -24.5f) },
         new Shot { name = "11_rondje", scene = City, from = 1245, to = 1380, snow = true, orbit = true, fov0 = 52, fov1 = 52,
             a0 = 150, a1 = 250, r0 = 32, r1 = 38, y0 = 17, y1 = 10, l0 = H + new Vector3(0, 0.5f, 0), l1 = H + new Vector3(0, 1.5f, 0) },
-        new Shot { name = "12_slot", scene = City, from = 1380, to = 1550, snow = true, fov0 = 50, fov1 = 52,
-            p0 = H + new Vector3(26, -1.0f, -20.5f), p1 = H + new Vector3(30, -0.6f, -24), l0 = H + new Vector3(0, 1.5f, 0), l1 = H + new Vector3(0, 2.8f, 0) },
+        new Shot { name = "12_slot", scene = City, from = 1380, to = 1550, snow = true, fov0 = 52, fov1 = 55,
+            p0 = new Vector3(-288f, 7.5f, -43.5f), p1 = new Vector3(-293f, 8.6f, -41.5f), l0 = H + new Vector3(0, 0.5f, 0), l1 = H + new Vector3(0, 2.5f, 0) },
     };
 
     [MenuItem("Tools/Kerst/Trailerbeelden renderen")]

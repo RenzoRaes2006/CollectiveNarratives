@@ -224,6 +224,11 @@ public static class KerstSfeerBuilder
         var house = scene.GetRootGameObjects().FirstOrDefault(g => g.name == "House");
         Vector3 center = house != null ? Bounds(house).center : Vector3.zero;
 
+        // Busje van de inbreker op straat (de game laat het aankomen en wegrijden) en extra bomen op het kale plein.
+        BuildVan(scene, root.transform);
+        int planted = house != null ? PlantTrees(scene, root.transform, Bounds(house)) : 0;
+        Debug.Log("[Kerst] Extra bomen geplant: " + planted);
+
         // Lichtjes in de naaldbomen rond het huis: een enkele mesh, een enkel onbelicht materiaal.
         var mesh = BuildCityTreeLights(scene, center, 110f, out int trees);
         mesh = SaveMesh("Stad_Kerstlichtjes", mesh);
@@ -378,6 +383,212 @@ public static class KerstSfeerBuilder
             Debug.Log($"[Kerst] Huis: {trees} kerstbomen, {logs} haardblokken, {roofs} dakdelen met sneeuw.");
         }
         finally { PrefabUtility.UnloadPrefabContents(root); }
+    }
+
+    // ------------------------------------------------------------------ stad: extra bomen
+
+    static readonly string[] TreePrefabs = { "tree_1", "tree_2", "tree_3" };
+
+    static int PlantTrees(UnityEngine.SceneManagement.Scene scene, Transform parent, Bounds house)
+    {
+        Physics.SyncTransforms();
+        var rnd = new System.Random(1224);
+        float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+        var group = new GameObject("Extra bomen"); group.transform.SetParent(parent, false);
+        var prefabs = TreePrefabs.Select(n => AssetDatabase.LoadAssetAtPath<GameObject>(
+            "Assets/Versatile Studio Assets/Demo City By Versatile Studio/Prefabs/" + n + ".prefab")).Where(x => x != null).ToArray();
+        if (prefabs.Length == 0) return 0;
+
+        bool Ground(Vector3 p, out float y)
+        {
+            y = 0;
+            if (!Physics.Raycast(new Vector3(p.x, house.max.y + 30f, p.z), Vector3.down, out var hit, 200f, ~0, QueryTriggerInteraction.Ignore)) return false;
+            y = hit.point.y; return true;
+        }
+        // grondhoogte naast het huis
+        var ys = new List<float>();
+        foreach (var d in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
+            if (Ground(house.center + Vector3.Scale(d, house.extents + Vector3.one * 2f), out float gy)) ys.Add(gy);
+        if (ys.Count == 0) return 0;
+        ys.Sort(); float groundY = ys[ys.Count / 2];
+
+        // waar geen boom mag komen: rijbaan, alles wat boven de grond uitsteekt, verhaalplekken, de speler
+        var roads = new List<Bounds>(); var obstacles = new List<Bounds>(); var keepClear = new List<Vector3>(); var trees = new List<Vector3>();
+        foreach (var root in scene.GetRootGameObjects())
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name.StartsWith("Story_") || t.name.StartsWith("XR Origin") || t.name == "rob" || t.name == "Inbrekersbusje") keepClear.Add(t.position);
+                if (t.name.StartsWith("tree_") && (t.parent == null || !t.parent.name.StartsWith("tree_"))) trees.Add(t.position);
+            }
+            if (root.name == "House" || root.name == "Kerstsfeer") continue;
+            foreach (var r in root.GetComponentsInChildren<MeshRenderer>())
+            {
+                var b = r.bounds;
+                if (r.sharedMaterials.Any(m => m != null && m.name.StartsWith("asphalt") && (m.name.Contains("tracks") || m.name.Contains("highway")))) { b.Expand(new Vector3(1.5f, 20f, 1.5f)); roads.Add(b); }
+                else if (b.max.y > groundY + 0.35f && b.min.y < groundY + 6f && b.size.x < 80f && b.size.z < 80f) { b.Expand(new Vector3(1.5f, 40f, 1.5f)); obstacles.Add(b); }
+            }
+        }
+        var street = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Transform>(true)).FirstOrDefault(t => t.name == "Story_Straat");
+        Vector3 streetSide = Vector3.zero;
+        if (street != null)
+        {
+            Vector3 d = street.position - house.center; d.y = 0;
+            streetSide = Mathf.Abs(d.x) > Mathf.Abs(d.z) ? new Vector3(Mathf.Sign(d.x), 0, 0) : new Vector3(0, 0, Mathf.Sign(d.z));
+        }
+        var houseKeep = house; houseKeep.Expand(new Vector3(7f, 60f, 7f));
+
+        int rHouse = 0, rKeep = 0, rTree = 0, rRoad = 0, rObst = 0, rFlat = 0;
+        int planted = 0;
+        for (int tries = 0; tries < 6000 && planted < 28; tries++)
+        {
+            float ang = R(0f, 6.2832f), dist = R(9f, 66f);
+            var p = new Vector3(house.center.x + Mathf.Cos(ang) * dist, groundY, house.center.z + Mathf.Sin(ang) * dist);
+            if (houseKeep.Contains(new Vector3(p.x, house.center.y, p.z))) { rHouse++; continue; }
+            if (keepClear.Any(k => (new Vector2(k.x - p.x, k.z - p.z)).magnitude < 6f)) { rKeep++; continue; }
+            if (trees.Any(k => (new Vector2(k.x - p.x, k.z - p.z)).magnitude < 5.5f)) { rTree++; continue; }
+            var probe = new Vector3(p.x, groundY + 1f, p.z);
+            // De rijbaan ligt voor het huis (kant van de straatmarkering); de wegdelen zelf zijn te grote meshes om op te testen.
+            if (streetSide != Vector3.zero && Vector3.Dot(p - house.center, streetSide) > Vector3.Dot(house.extents, new Vector3(Mathf.Abs(streetSide.x), 0, Mathf.Abs(streetSide.z))) + 1f) { rRoad++; continue; }
+            if (obstacles.Any(b => b.Contains(probe))) { rObst++; continue; }
+            bool flat = true;
+            foreach (var o in new[] { Vector3.zero, Vector3.right * 2f, Vector3.left * 2f, Vector3.forward * 2f, Vector3.back * 2f })
+                if (!Ground(p + o, out float y) || Mathf.Abs(y - groundY) > 0.4f) { flat = false; break; }
+            if (!flat) { rFlat++; continue; }
+
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefabs[rnd.Next(prefabs.Length)], group.transform);
+            go.transform.position = p;
+            go.transform.rotation = Quaternion.Euler(0f, R(0f, 360f), 0f);
+            go.transform.localScale *= R(0.6f, 0.95f);
+            // Niet gebakken: geen lightmap-bijdrage, wel statisch batchen. Geen collider, zodat routes in het verhaal vrij blijven.
+            foreach (var t in go.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, StaticEditorFlags.BatchingStatic);
+            foreach (var l in go.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(l);
+            trees.Add(p); planted++;
+        }
+        Debug.Log($"[Kerst] bomen: grond={groundY:F2} wegen={roads.Count} obstakels={obstacles.Count} afgekeurd huis={rHouse} verhaal={rKeep} boom={rTree} weg={rRoad} obstakel={rObst} helling={rFlat}");
+        return planted;
+    }
+
+    // ------------------------------------------------------------------ stad: busje van de inbreker
+
+    static void BuildVan(UnityEngine.SceneManagement.Scene scene, Transform parent)
+    {
+        // palet: 0 carrosserie, 1 zwart (banden), 2 glas, 3 grijs (bumper), 4 koplamp, 5 achterlicht
+        Color[] cols = { new Color(0.17f, 0.2f, 0.27f), new Color(0.03f, 0.03f, 0.03f), new Color(0.05f, 0.07f, 0.1f), new Color(0.38f, 0.38f, 0.4f), new Color(0.95f, 0.9f, 0.65f), new Color(0.55f, 0.04f, 0.04f), Color.gray, Color.gray };
+        var pal = new Texture2D(64, 8, TextureFormat.RGB24, false);
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 64; x++) pal.SetPixel(x, y, cols[x / 8]);
+        pal.Apply();
+        var palTex = SaveTexture("Busje_Palet", pal, true, TextureWrapMode.Clamp, false, FilterMode.Point);
+        var mat = Mat("K_Busje", SnowShader, m =>
+        {
+            m.SetTexture("_BaseMap", palTex); m.SetColor("_BaseColor", Color.white);
+            m.SetFloat("_Metallic", 0.1f); m.SetFloat("_Smoothness", 0.5f);
+            m.SetFloat("_ClearCoatMask", 0.9f); m.SetFloat("_ClearCoatSmoothness", 0.08f);
+            m.SetFloat("_DetailAlbedoMapScale", 0.6f); m.SetTexture("_DetailAlbedoMap", noiseTex);
+        });
+        var mesh = SaveMesh("Busje", BuildVanMesh());
+
+        var marker = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Transform>(true)).FirstOrDefault(t => t.name == "Story_Straat");
+        var cam = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Camera>(true)).FirstOrDefault();
+        Vector3 pos = marker != null ? marker.position : new Vector3(-278.7f, 6.25f, -52.1f);
+        // rijrichting = "rechts" van het verhaal (zelfde als in HomeTogetherGame: Cross(up, startrichting))
+        Vector3 fwd = cam != null ? Vector3.Cross(Vector3.up, Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized) : Vector3.back;
+        if (Physics.Raycast(pos + Vector3.up * 5f, Vector3.down, out var hit, 20f, ~0, QueryTriggerInteraction.Ignore)) pos.y = hit.point.y;
+
+        var van = new GameObject("Inbrekersbusje");
+        van.transform.SetParent(parent, false);
+        van.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(fwd));
+        van.AddComponent<MeshFilter>().sharedMesh = mesh;
+        van.AddComponent<MeshRenderer>().sharedMaterial = mat;
+        var box = van.AddComponent<BoxCollider>(); box.center = new Vector3(0, 1.05f, 0); box.size = new Vector3(1.9f, 2.1f, 4.8f);
+
+        // De inbreker staat (buiten het spel om, bv. in de trailer) naast zijn busje in plaats van tegen de gevel.
+        var rob = scene.GetRootGameObjects().FirstOrDefault(g => g.name == "rob");
+        if (rob != null)
+        {
+            Vector3 side = Vector3.Cross(Vector3.up, fwd); // kant van het huis of de andere kant: kies de kant van het huis
+            var house = scene.GetRootGameObjects().FirstOrDefault(g => g.name == "House");
+            if (house != null && Vector3.Dot(side, house.transform.position - pos) < 0) side = -side;
+            Vector3 rp = pos + side * 3.0f + fwd * 3.6f; rp.y = pos.y; // zelfde hoogte als de straat onder het busje
+            rob.transform.SetPositionAndRotation(rp, Quaternion.LookRotation(side));
+            PrefabUtility.RecordPrefabInstancePropertyModifications(rob.transform);
+        }
+    }
+
+    static Mesh BuildVanMesh()
+    {
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
+        Vector2 U(int i) => new Vector2((i + 0.5f) / 8f, 0.5f);
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, int col, Vector3 outward)
+        {
+            Vector3 nr = Vector3.Cross(b - a, c - a).normalized;
+            if (Vector3.Dot(nr, outward) < 0) { var tmp = b; b = d; d = tmp; nr = -nr; }
+            int o = v.Count; v.Add(a); v.Add(b); v.Add(c); v.Add(d);
+            for (int i = 0; i < 4; i++) { n.Add(nr); uv.Add(U(col)); }
+            t.AddRange(new[] { o, o + 1, o + 2, o, o + 2, o + 3 });
+        }
+        void Box(Vector3 c, Vector3 s, int col)
+        {
+            Vector3 e = s * 0.5f;
+            foreach (var ax in new[] { Vector3.right, Vector3.up, Vector3.forward })
+                foreach (float sign in new[] { -1f, 1f })
+                {
+                    Vector3 nn = ax * sign, a1 = ax == Vector3.up ? Vector3.right : Vector3.up, a2 = Vector3.Cross(ax, a1);
+                    Vector3 cc = c + Vector3.Scale(nn, e), d1 = Vector3.Scale(a1, e), d2 = Vector3.Scale(a2, e);
+                    Quad(cc - d1 - d2, cc + d1 - d2, cc + d1 + d2, cc - d1 + d2, col, nn);
+                }
+        }
+        // zijprofiel (z, y), met de klok mee vanaf linksonder: laadruimte, dak, voorruit, motorkap, neus
+        var prof = new[] { new Vector2(-2.4f, 0.42f), new Vector2(-2.4f, 2.1f), new Vector2(0.95f, 2.1f), new Vector2(1.7f, 1.3f), new Vector2(2.4f, 1.12f), new Vector2(2.4f, 0.42f) };
+        float hw = 0.95f; Vector3 mid = new Vector3(0, 1.2f, 0);
+        for (int i = 0; i < prof.Length; i++)
+        {
+            Vector2 a = prof[i], b = prof[(i + 1) % prof.Length];
+            Vector3 a0 = new Vector3(-hw, a.y, a.x), a1 = new Vector3(hw, a.y, a.x), b1 = new Vector3(hw, b.y, b.x), b0 = new Vector3(-hw, b.y, b.x);
+            Vector3 c = (a0 + b1) * 0.5f;
+            Quad(a0, a1, b1, b0, 0, c - mid);
+        }
+        foreach (float sx in new[] { -1f, 1f })
+            for (int i = 1; i < prof.Length - 1; i++)
+            {
+                Vector3 a = new Vector3(sx * hw, prof[0].y, prof[0].x), b = new Vector3(sx * hw, prof[i].y, prof[i].x), c = new Vector3(sx * hw, prof[i + 1].y, prof[i + 1].x);
+                int o = v.Count; v.Add(a); v.Add(b); v.Add(c);
+                for (int k = 0; k < 3; k++) { n.Add(Vector3.right * sx); uv.Add(U(0)); }
+                if (sx < 0) t.AddRange(new[] { o, o + 2, o + 1 }); else t.AddRange(new[] { o, o + 1, o + 2 });
+            }
+        // ruiten
+        Vector3 wn = new Vector3(0, 0.75f, 0.8f).normalized * 0.012f;
+        Quad(new Vector3(-0.8f, 1.42f, 1.59f) + wn, new Vector3(0.8f, 1.42f, 1.59f) + wn, new Vector3(0.8f, 2.0f, 1.045f) + wn, new Vector3(-0.8f, 2.0f, 1.045f) + wn, 2, wn);
+        foreach (float sx in new[] { -1f, 1f })
+            Quad(new Vector3(sx * (hw + 0.01f), 1.4f, 0.3f), new Vector3(sx * (hw + 0.01f), 1.4f, 1.45f), new Vector3(sx * (hw + 0.01f), 1.95f, 0.95f), new Vector3(sx * (hw + 0.01f), 1.95f, 0.3f), 2, Vector3.right * sx);
+        // bumpers, lampen
+        Box(new Vector3(0, 0.5f, 2.45f), new Vector3(1.94f, 0.22f, 0.14f), 3);
+        Box(new Vector3(0, 0.5f, -2.45f), new Vector3(1.94f, 0.22f, 0.14f), 3);
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            Box(new Vector3(sx * 0.68f, 0.86f, 2.4f), new Vector3(0.3f, 0.18f, 0.04f), 4);
+            Box(new Vector3(sx * 0.82f, 1.0f, -2.4f), new Vector3(0.14f, 0.36f, 0.04f), 5);
+        }
+        // wielen
+        foreach (float sx in new[] { -1f, 1f })
+            foreach (float z in new[] { -1.45f, 1.5f })
+            {
+                Vector3 c = new Vector3(sx * 0.86f, 0.36f, z); int sides = 12; float r = 0.36f, w = 0.13f;
+                for (int i = 0; i < sides; i++)
+                {
+                    float a0 = i * 6.2832f / sides, a1 = (i + 1) * 6.2832f / sides;
+                    Vector3 p0 = new Vector3(0, Mathf.Sin(a0), Mathf.Cos(a0)) * r, p1 = new Vector3(0, Mathf.Sin(a1), Mathf.Cos(a1)) * r;
+                    Quad(c + p0 - Vector3.right * w, c + p0 + Vector3.right * w, c + p1 + Vector3.right * w, c + p1 - Vector3.right * w, 1, p0 + p1);
+                    foreach (float s2 in new[] { -1f, 1f })
+                    {
+                        int o = v.Count; v.Add(c + Vector3.right * w * s2); v.Add(c + p0 + Vector3.right * w * s2); v.Add(c + p1 + Vector3.right * w * s2);
+                        for (int k = 0; k < 3; k++) { n.Add(Vector3.right * s2); uv.Add(U(s2 * sx > 0 ? 3 : 1)); }
+                        if (Vector3.Dot(Vector3.Cross(p0, p1), Vector3.right * s2) > 0) t.AddRange(new[] { o, o + 1, o + 2 }); else t.AddRange(new[] { o, o + 2, o + 1 });
+                    }
+                }
+            }
+        var m = new Mesh(); m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(t, 0); m.RecalculateBounds(); m.RecalculateTangents();
+        return m;
     }
 
     // ------------------------------------------------------------------ kerstboom-mesh

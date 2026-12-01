@@ -596,6 +596,10 @@ public class HomeTogetherGame : MonoBehaviour
             robAnim = rob.GetComponentInChildren<Animator>();
             rob.SetActive(false);
         }
+        // Het busje van de inbreker (scene-object "Inbrekersbusje", Tools > Kerst): staat er pas als het in stap 1 aankomt.
+        var vanObj = GameObject.Find("Inbrekersbusje");
+        van = vanObj != null ? vanObj.transform : null;
+        if (van != null) van.gameObject.SetActive(false);
 
         dog = Named(Names.dog, P.tree);
         if (dog == null) dog = Story.FindContains("dog", "hotdog");
@@ -1178,6 +1182,16 @@ public class HomeTogetherGame : MonoBehaviour
         dog.SetActive(false);
     }
 
+    Transform van;
+
+    /// <summary>Zet het busje van de inbreker (als het in de scene staat) op de weg, met de neus in de rijrichting.</summary>
+    void PlaceVan(Vector3 at, bool visible)
+    {
+        if (van == null) return;
+        van.gameObject.SetActive(visible);
+        van.SetPositionAndRotation(Floor(at, 0f), Quaternion.LookRotation(P.right));
+    }
+
     // 1. Alleen thuis: na 15 s rijdt het busje voorbij, koplampen over het plafond.
     IEnumerator Step1_HomeAlone()
     {
@@ -1192,6 +1206,7 @@ public class HomeTogetherGame : MonoBehaviour
             Vector3 pos = Vector3.Lerp(a, b, Mathf.SmoothStep(0f, 1f, t / 6f)) + Vector3.up * 1f;
             engine.transform.position = pos;
             beam.transform.position = pos;
+            PlaceVan(pos, true);
             beam.transform.rotation = Quaternion.LookRotation(Floor(P.start, 2.6f) - pos);
             yield return null;
         }
@@ -2407,8 +2422,10 @@ public class HomeTogetherGame : MonoBehaviour
             Vector3 at = Vector3.Lerp(P.street, P.street + P.right * 40f, Mathf.SmoothStep(0f, 1f, t / 7f));
             if (engine != null) { engine.transform.position = at; engine.volume = 1f - t / 7f; }
             lamps.transform.position = Floor(at, 1f);
+            PlaceVan(at, true);
             yield return null;
         }
+        PlaceVan(P.street, false);
         StorySounds.Stop(engine);
         Destroy(lamps.gameObject);
 
