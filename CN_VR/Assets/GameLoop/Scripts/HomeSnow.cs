@@ -43,12 +43,15 @@ public class HomeSnow : MonoBehaviour
         var doors = new List<Vector3>();
         foreach (var t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
             if (t.name.IndexOf("Door", System.StringComparison.OrdinalIgnoreCase) >= 0) doors.Add(t.position);
+        bool stadBesneeuwd = KerstSfeer.StadIsBesneeuwd;
         var rnd = new System.Random(1225);
         float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
         bool NearDoor(Vector3 p) { foreach (var d in doors) if (Story.FlatDist(d, p) < 1.6f) return true; return false; }
         void Mound(Vector3 p, float size)
         {
-            if (NearDoor(p)) return;
+            // Met sneeuw op de stad zelf (KerstSfeer) zijn de losse hoopjes niet nodig: ze vangen geen lantaarnlicht
+            // en steken dan donker af tegen de echte sneeuw. Scheelt ook ~70 objecten op de Quest.
+            if (stadBesneeuwd || NearDoor(p)) return;
             var m = Story.Block("Sneeuwhoop", PrimitiveType.Sphere, new Vector3(p.x, groundY, p.z),
                 new Vector3(size * R(1f, 1.8f), size * R(0.25f, 0.45f), size * R(0.8f, 1.3f)), SnowColor, transform, false);
             m.transform.rotation = Quaternion.Euler(0f, R(0f, 360f), 0f);
@@ -101,6 +104,9 @@ public class HomeSnow : MonoBehaviour
             new Vector3(maxX - minX, 0.3f, maxZ - minZ), SnowColor, transform);
         s.GetComponent<Renderer>().sharedMaterial = mat;
         s.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+        // Ligt er al sneeuw op de stad zelf (KerstSfeer, shader CN/SnowyLit)? Dan alleen de collider houden:
+        // de vlakke witte laag zou het gebakken lantaarnlicht op de echte sneeuw afdekken.
+        if (KerstSfeer.StadIsBesneeuwd) s.GetComponent<Renderer>().enabled = false;
     }
 
     static Material SnowMaterial()
