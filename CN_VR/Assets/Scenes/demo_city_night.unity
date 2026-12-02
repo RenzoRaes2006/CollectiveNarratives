@@ -50754,6 +50754,7 @@ PrefabInstance:
     - {fileID: 6644249010653396893, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
     - {fileID: 840743010159943252, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
     - {fileID: 1089340775653522292, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+    - {fileID: 8999142251052196877, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
@@ -68575,9 +68576,8 @@ MonoBehaviour:
   closetHeadUnderShelf: 0.15
   closetHeadDrop: 0.3
   closetLean: 0.12
-  dogStartDistance: 2.5
+  dogWalkAfterSeconds: 5
   dogDoorDistance: 1.3
-  dogScratchSeconds: 2.5
   lockedDoorParent: Door_2B (6)
   fuseKnobDrop: 0.05
   burglarInSpeed: 0.55
