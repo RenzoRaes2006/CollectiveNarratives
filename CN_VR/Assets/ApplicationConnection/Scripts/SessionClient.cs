@@ -133,6 +133,9 @@ public class SessionClient : MonoBehaviour
     // Einde wachtkamer: tutorial klaar en minstens de wachttijd voorbij (of overgeslagen).
     public IEnumerator StartGame() => Call("StartGame", null);
 
+    // Tutorial-moment (bv. "house"): het grote scherm vertelt dan zijn eigen stukje verhaal voor het publiek.
+    public IEnumerator Cue(string cue) => Call("Cue", null, MiniJson.Quote(cue));
+
     public IEnumerator EndSession()
     {
         if (Session == null) yield break;

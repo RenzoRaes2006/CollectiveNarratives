@@ -51,6 +51,14 @@ public sealed class RecordingEvents : ISessionEvents
         Frames.Add(jpeg);
         return Task.CompletedTask;
     }
+
+    public List<string> Cues { get; } = [];
+
+    public Task Cue(string code, string cue)
+    {
+        Cues.Add(cue);
+        return Task.CompletedTask;
+    }
 }
 
 public static class Make

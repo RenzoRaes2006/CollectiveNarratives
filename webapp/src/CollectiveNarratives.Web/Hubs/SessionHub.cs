@@ -29,6 +29,9 @@ public sealed class HubSessionEvents(IHubContext<SessionHub> hub) : ISessionEven
     // byte[] gaat als base64-string (JSON-protocol).
     public Task Frame(string code, byte[] jpeg) =>
         hub.Clients.Group(HubGroups.Screens(code)).SendAsync("Frame", jpeg);
+
+    public Task Cue(string code, string cue) =>
+        hub.Clients.Group(HubGroups.Screens(code)).SendAsync("Cue", cue);
 }
 
 // Fouten uit een sessie (bv. "Onbekende keuze") gaan als nette foutmelding naar de aanroeper.
@@ -100,6 +103,8 @@ public sealed class SessionHub(SessionStore store, JoinGuard guard, PublicUrl pu
     public Task StartTutorial() => GameSession().StartTutorial();
 
     public Task StartGame() => GameSession().StartGame();
+
+    public Task Cue(string cue) => GameSession().Cue(cue);
 
     public Task<int> StartVote(string id, string? question, OptionDef[]? options, int seconds, string? message) =>
         GameSession().StartVote(id, question, options, seconds, message);

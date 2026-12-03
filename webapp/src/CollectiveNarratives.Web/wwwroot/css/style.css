@@ -444,3 +444,16 @@ ul li::before {
 a {
   color: var(--gold);
 }
+
+/* Telefoon in de wachtkamer: het verhaal in een paar zinnen. */
+.lore {
+  margin: 0 auto;
+  max-width: 34ch;
+  padding: 14px 16px;
+  border-left: 3px solid var(--gold);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  font-style: italic;
+  line-height: 1.5;
+  text-align: left;
+}

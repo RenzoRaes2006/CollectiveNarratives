@@ -22,8 +22,8 @@ Dit document is de afspraak tussen de website (map `webapp/`) en het Unity-proje
 
 1. **Start:** de game verbindt met de game key en roept `CreateSession()` aan. Antwoord: een code van 6 cijfers. De game toont die in de bril.
 2. **Koppelen:** iemand opent op de projectorlaptop `collective-narratives.app/screen` en typt de code. De game krijgt `ScreenPaired`.
-3. **Tutorial en wachtkamer:** de game roept `StartTutorial()` aan en start de tutorial (`tutorial_scene`: kijken, lopen, wijzen, grip). Het grote scherm toont de QR, de code, het aantal kijkers en "The player is learning the controls…". Telefoons joinen. Er is geen timer.
-4. **Spel start:** de speler drukt op **Begin** aan het einde van de tutorial. De game roept `StartGame()` aan en laadt `demo_city_night`; de sessie blijft verbonden.
+3. **Tutorial en wachtkamer:** de game roept `StartTutorial()` aan en start de tutorial (`tutorial_scene`: een verteller, kijken, lopen, de voordeur openen). Het grote scherm toont het live beeld uit filmische camerastandpunten, met ernaast de QR, de code en het aantal kijkers. Bij elk moment in de tutorial roept de game `Cue(naam)` aan (`intro`, `house`, `door`, `inside`); het scherm speelt dan zijn eigen vertellerszinnen voor het publiek af (`wwwroot/audio/aud_*.mp3`, met ondertitels). Telefoons joinen en krijgen het verhaal in een paar zinnen. Er is geen timer.
+4. **Spel start:** de speler loopt door de voordeur naar binnen. De game roept `StartGame()` aan en laadt `demo_city_night`; de sessie blijft verbonden.
 5. **Spel:** `StartVote`, `StartTogether`, `SetEnding` zoals voorheen.
 6. **Einde:** `EndSession()`. De code werkt meteen niet meer. Telefoons houden hun eindscherm.
 
@@ -70,7 +70,7 @@ In `CN_VR/Assets/ApplicationConnection/` (scene `Assets/Scenes/ApplicationConnec
 
 | Bestand | Wat |
 |---|---|
-| `Scripts/SessionClient.cs` | De koppeling. Coroutines: `StartSession`, `StartTutorial`, `StartGame`, `RunVote`, `Decide`, `StartTogether`, `SetEnding`, `EndSession`. Eigenschappen: `Code`, `ScreenPaired`, `Viewers`, `LiveVote`, `Connected`, `LastError`. Verbindt zelf opnieuw en hervat de sessie. |
+| `Scripts/SessionClient.cs` | De koppeling. Coroutines: `StartSession`, `StartTutorial`, `StartGame`, `Cue`, `RunVote`, `Decide`, `StartTogether`, `SetEnding`, `EndSession`. Eigenschappen: `Code`, `ScreenPaired`, `Viewers`, `LiveVote`, `Connected`, `LastError`. Verbindt zelf opnieuw en hervat de sessie. |
 | `Scripts/Net/SignalRConnection.cs` | Kleine SignalR-client (JSON over WebSockets), zonder packages. Getest vanuit `webapp/tests`. |
 | `Scripts/Net/MiniJson.cs` | Haalt SignalR-berichten uit elkaar; de inhoud gaat daarna naar `JsonUtility`. |
 | `Scripts/ServerConfig.cs` + `Resources/ServerConfig.asset` | Serveradres en game key. In de Editor `http://localhost:5000`, in een build `https://collective-narratives.app`. |
@@ -133,6 +133,7 @@ De game verbindt met de game key als `access_token` (querystring bij WebSockets,
 | `ResumeSession(code, gameToken)` | `bool` | Na een verbroken verbinding, binnen 2 minuten. `false`: sessie vervallen, maak een nieuwe. |
 | `StartTutorial()` | – | Na `ScreenPaired`. Fout als er nog geen scherm gekoppeld is. |
 | `StartGame()` | – | Einde wachtkamer. |
+| `Cue(cue)` | – | Moment in de tutorial voor de verteller op het grote scherm. Alleen kleine letters, cijfers en `_`, max. 32 tekens; anders een fout. Na het einde genegeerd. |
 | `StartVote(id, question, options, seconds, message)` | `voteId` (int) | Zie hieronder. Een nieuwe stemming rondt een lopende eerst af. |
 | `StopVote()` | uitslag of `null` | Meteen tellen (normaal niet nodig). |
 | `Decide(voteId, option)` | – | Kevin koos zelf: zet `winner` en `decidedBy: "kevin"`. |

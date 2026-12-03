@@ -96,6 +96,7 @@ public class Narrator : MonoBehaviour
         caption = go.transform;
 
         line = Label(caption, font, 64, FontStyle.Italic, new Color(1f, 0.97f, 0.9f), new Vector2(0, 40), new Vector2(1400, 260));
+        foreach (var t in caption.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = PlayerViewStreamer.CaptionLayer;
     }
 
     static Text Label(Transform parent, Font font, int size, FontStyle style, Color color, Vector2 pos, Vector2 box)

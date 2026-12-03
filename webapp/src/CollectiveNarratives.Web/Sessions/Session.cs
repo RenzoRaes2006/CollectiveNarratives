@@ -20,6 +20,9 @@ public interface ISessionEvents
 
     // Naar de grote schermen: het nieuwste beeld van de speler (JPEG).
     Task Frame(string code, byte[] jpeg);
+
+    // Naar de grote schermen: een moment in de tutorial (bv. "house"); het scherm vertelt dan zijn eigen stukje verhaal.
+    Task Cue(string code, string cue);
 }
 
 // Fout die de game of een browser te zien krijgt (de hub maakt er een HubException van).
@@ -459,6 +462,18 @@ public sealed class Session
         // Pas antwoorden als het beeld vertrokken is: een traag scherm remt zo de game af in plaats van alles op te stapelen.
         await _events.Frame(Code, jpeg);
         return true;
+    }
+
+    // Tutorial-moment van de game. Alleen korte namen van kleine letters, cijfers en _: het scherm zoekt er een clip mee op.
+    public async Task Cue(string cue)
+    {
+        if (cue is not { Length: > 0 and <= 32 } || !cue.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_'))
+            throw new SessionException("Invalid cue.");
+        lock (_lock)
+        {
+            if (_phase == SessionPhase.Ended) return;
+        }
+        await _events.Cue(Code, cue);
     }
 
     // ---------- Einde ----------

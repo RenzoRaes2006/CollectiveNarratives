@@ -256,6 +256,41 @@ public class SessionTests
     }
 
     [Fact]
+    public async Task Tutorial_cues_go_to_the_screens()
+    {
+        var s = await Make.PairedSession(_time, _events);
+
+        await s.Cue("intro");
+        await s.Cue("house_2");
+
+        Assert.Equal(["intro", "house_2"], _events.Cues);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Intro")]
+    [InlineData("<script>")]
+    [InlineData("a_cue_name_that_is_far_too_long_x")]
+    public async Task Invalid_cues_are_refused(string cue)
+    {
+        var s = await Make.PairedSession(_time, _events);
+
+        await Assert.ThrowsAsync<SessionException>(() => s.Cue(cue));
+        Assert.Empty(_events.Cues);
+    }
+
+    [Fact]
+    public async Task Cues_after_the_end_are_ignored()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        await s.End();
+
+        await s.Cue("intro");
+
+        Assert.Empty(_events.Cues);
+    }
+
+    [Fact]
     public async Task Frames_that_arrive_late_are_dropped()
     {
         var s = await Make.PairedSession(_time, _events);

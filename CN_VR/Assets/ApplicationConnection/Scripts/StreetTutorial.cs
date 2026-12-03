@@ -52,6 +52,10 @@ public class StreetTutorial : Tutorial
     public GripHint[] gripHints;
     [Tooltip("Zo ver (graden) moet de speler naar links en naar rechts kijken")]
     public float lookThreshold = 70f;
+    [Header("Publiek: filmische shots op het grote scherm (leeg = zicht van de speler)")]
+    public Transform shotStreet;
+    public Transform shotHouse;
+    public Transform shotDoor;
 
     Step step;
     float startYaw, minYaw, maxYaw;
@@ -86,6 +90,7 @@ public class StreetTutorial : Tutorial
         if (narrator != null) narrator.Stop();
         AllowWalking(true);
         if (fade != null) Destroy(fade);
+        Show(null, null);
         if (sign1 != null) { sign1.gameObject.SetActive(true); sign1.Show("", "", ""); } // de nieuwe code komt hier
         if (station2 != null) station2.SetActive(false);
         if (homeArrow != null) homeArrow.SetActive(false);
@@ -98,6 +103,7 @@ public class StreetTutorial : Tutorial
     IEnumerator Run()
     {
         step = Step.Intro;
+        Show(shotStreet, "intro");
         yield return Say(0);
         yield return Say(1);
 
@@ -109,6 +115,7 @@ public class StreetTutorial : Tutorial
         yield return WaitFor(() => LookedAround(minYaw, maxYaw, lookThreshold));
         if (station2 != null) station2.SetActive(true); // nu ziet de speler zijn huis
         if (homeArrow != null) homeArrow.SetActive(true);
+        Show(shotHouse, "house");
         if (door != null) door.Locked = true;
         yield return Say(3);
 
@@ -117,6 +124,7 @@ public class StreetTutorial : Tutorial
         yield return WaitFor(() => walkZone == null || (Camera.main != null && walkZone.bounds.Contains(Camera.main.transform.position)));
 
         step = Step.Door;
+        Show(shotDoor, "door");
         doorCenter = DoorCenter(); // nu staat de deur nog dicht
         yield return Say(5);
         if (door != null) door.Locked = false;
@@ -131,6 +139,7 @@ public class StreetTutorial : Tutorial
 
         step = Step.Inside;
         yield return WaitFor(WentThrough);
+        Show(shotDoor, "inside");
         yield return Say(9);
         yield return Say(10);
         yield return FadeOut(1.5f); // binnen: beeld naar zwart, dan laadt het huis
@@ -147,6 +156,15 @@ public class StreetTutorial : Tutorial
         AllowWalking(false);
         yield return narrator.Say(Lines[i].clip, Lines[i].line);
         AllowWalking(true);
+    }
+
+    // Wat het publiek ziet (shot) en hoort: de cue laat het grote scherm zijn eigen stukje verhaal vertellen.
+    void Show(Transform shot, string cue)
+    {
+        var streamer = FindFirstObjectByType<PlayerViewStreamer>();
+        if (streamer != null) streamer.Shot = shot;
+        var session = FindFirstObjectByType<SessionClient>();
+        if (cue != null && session != null && session.Connected && session.Session != null) StartCoroutine(session.Cue(cue));
     }
 
     static void AllowWalking(bool on)
@@ -204,6 +222,7 @@ public class StreetTutorial : Tutorial
         black.transform.SetParent(fade.transform, false);
         black.rectTransform.sizeDelta = rt.sizeDelta;
         black.raycastTarget = false;
+        fade.layer = black.gameObject.layer = PlayerViewStreamer.CaptionLayer; // niet in het publieksbeeld
         for (float t = 0f; t < seconds; t += Time.deltaTime)
         {
             black.color = new Color(0f, 0f, 0f, t / seconds);

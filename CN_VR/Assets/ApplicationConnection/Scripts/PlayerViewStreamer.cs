@@ -30,6 +30,13 @@ public class PlayerViewStreamer : MonoBehaviour
     public float followSpeed = 12f;
     public float fieldOfView = 75f;
 
+    // Laag van de ondertitels en de fade in de bril: die horen niet in het beeld voor het publiek.
+    public const int CaptionLayer = 5; // UI
+
+    // Vast camerastandpunt voor het publiek (filmische shots in de tutorial). Null = het zicht van de speler.
+    // Ligt het shot in een scene die ontladen wordt, dan wordt het vanzelf null en volgt de camera weer het hoofd.
+    public Transform Shot { get; set; }
+
     public bool IsStreaming { get; private set; }
     public string LastError { get; private set; } = "";
 
@@ -85,9 +92,14 @@ public class PlayerViewStreamer : MonoBehaviour
         }
         if (_cam == null) CreateCamera(head.GetComponent<Camera>());
 
-        // Volgen: positie meteen, draaien afgevlakt.
-        _cam.transform.position = head.position;
-        _cam.transform.rotation = Quaternion.Slerp(_cam.transform.rotation, head.rotation, 1f - Mathf.Exp(-followSpeed * Time.unscaledDeltaTime));
+        if (Shot != null)
+            _cam.transform.SetPositionAndRotation(Shot.position, Shot.rotation); // harde cut, zoals in een film
+        else
+        {
+            // Volgen: positie meteen, draaien afgevlakt.
+            _cam.transform.position = head.position;
+            _cam.transform.rotation = Quaternion.Slerp(_cam.transform.rotation, head.rotation, 1f - Mathf.Exp(-followSpeed * Time.unscaledDeltaTime));
+        }
 
         if (!_busy && _uploads < MaxUploads && Time.unscaledTime >= _next)
         {
@@ -116,6 +128,7 @@ public class PlayerViewStreamer : MonoBehaviour
         _cam.stereoTargetEye = StereoTargetEyeMask.None; // gewone camera, niet voor de bril
         _cam.targetTexture = _rt;
         _cam.fieldOfView = fieldOfView;
+        _cam.cullingMask &= ~(1 << CaptionLayer);
         _cam.enabled = false;
     }
 

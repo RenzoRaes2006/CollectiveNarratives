@@ -31,17 +31,23 @@
 
       <!-- Wachtkamer: publiek joint, speler doet de tutorial -->
       <section id="lobby" hidden>
+        <!-- Live beeld uit de tutorial (filmische shots) met de verteller voor het publiek -->
+        <div class="card player-view lobby-view">
+          <img id="lobby-video" class="player-video" alt="The street where Kevin lives" hidden />
+          <div class="lobby-title" id="lobby-title">
+            <div class="logo"><span class="home">Alone</span><span class="alone">at Christmas</span></div>
+            <p class="muted big-text">The story is about to begin…</p>
+          </div>
+        </div>
+        <div class="lobby-side">
         <div class="qr-card"><img id="lobby-qr" alt="QR code to the voting page" /></div>
         <div class="join-info">
-          <div class="logo" style="text-align: left"><span class="home">Alone</span><span class="alone">at Christmas</span></div>
           <p class="step">Scan the QR code or go to</p>
           <p class="url" id="lobby-host"></p>
           <p class="step">and enter the code</p>
           <p class="code-digits" id="lobby-code"></p>
           <p class="viewers"><strong id="lobby-viewers">0</strong> <span id="lobby-viewers-word">viewers</span> connected</p>
-          <div class="countdown">
-            <p id="lobby-countdown">The player is learning the controls…</p>
-          </div>
+        </div>
         </div>
       </section>
 
@@ -111,7 +117,10 @@
       </div>
     </div>
 
+    <!-- Verteller voor het publiek: de laatste zinnen blijven even staan, voor wie net aan het joinen was -->
+    <div class="captions" id="captions" aria-live="polite"></div>
     <div class="status" id="status" hidden>Connecting...</div>
+    <button class="sound-btn" id="sound" hidden></button>
     <button class="fullscreen-btn" id="fullscreen">Full screen</button>
 
     <script src="/js/lib/signalr.min.js"></script>
@@ -187,7 +196,7 @@
         keepAwake();
 
         hub = startHub({
-          on: { State: render, Frame: showFrame, SessionEnded: onEnded, SessionMoved: (e) => location.replace(`/screen/${e.code}`) },
+          on: { State: render, Frame: showFrame, Cue: onCue, SessionEnded: onEnded, SessionMoved: (e) => location.replace(`/screen/${e.code}`) },
           onStatus: (online) => {
             setStatus($("status"), online, "Connected", "Connection lost, retrying...");
             if (online) hubOnline = true;
@@ -253,7 +262,13 @@
       function renderLobby(s) {
         $("lobby-viewers").textContent = s.viewers;
         plural(s.viewers, $("lobby-viewers-word"));
+        updateLobbyView();
         show("lobby");
+      }
+
+      function updateLobbyView() {
+        $("lobby-video").hidden = !hasVideo();
+        $("lobby-title").hidden = hasVideo();
       }
 
       function renderGame(s) {
@@ -317,11 +332,83 @@
 
       function showFrame(jpegBase64) {
         if (finished) return;
-        $("view-video").src = "data:image/jpeg;base64," + jpegBase64;
+        const lobby = state && state.phase === "lobby";
+        $(lobby ? "lobby-video" : "view-video").src = "data:image/jpeg;base64," + jpegBase64;
         lastFrameAt = Date.now();
         hadVideo = true;
-        updateMainView();
+        if (lobby) updateLobbyView();
+        else updateMainView();
       }
+
+      // ---------- Verteller voor het publiek ----------
+      // De game stuurt een cue per moment in de tutorial; het scherm vertelt dan zijn eigen tekst (andere zinnen dan
+      // in de bril: hier legt de verteller uit dat het publiek beslist). Zinnen komen in een wachtrij, nooit door elkaar.
+      const NARRATION = {
+        intro: [
+          ["aud_01_intro", "Good evening, everyone. Meet Kevin. It's Christmas Eve, and Kevin is about to walk home to a very empty house."],
+          ["aud_02_you", "Kevin doesn't know it yet, but tonight he isn't the one in charge. You are."],
+          ["aud_03_join", "Take out your phone and scan the code. Every time Kevin has to make a choice, you vote, and Kevin does what the majority wants."],
+        ],
+        house: [["aud_04_house", "There it is. The dark house at the end of the street. His family has left for the holidays, and there have been burglars in the neighbourhood lately."]],
+        door: [["aud_05_door", "Look at him, reaching for the handle. So brave. So small. So very alone."]],
+        inside: [["aud_06_inside", "And in he goes. From here on, Kevin's fate is in your hands. Choose wisely. Or don't. It's more fun that way."]],
+      };
+      const CAPTION_LINES = 3; // zoveel zinnen blijven staan
+      const voice = new Audio();
+      const lines = [];
+      let speaking = false;
+      let clearCaptions = 0;
+      let soundOn = true;
+      try {
+        soundOn = localStorage.getItem("cn-screen-sound") !== "off";
+      } catch {}
+
+      function onCue(cue) {
+        lines.push(...(NARRATION[cue] || []));
+        if (!speaking) speakNext();
+      }
+
+      function speakNext() {
+        const line = lines.shift();
+        if (!line) {
+          speaking = false;
+          // Na het spel-begin verdwijnen de ondertitels; in de wachtkamer blijven ze staan als "verhaal tot nu".
+          clearTimeout(clearCaptions);
+          clearCaptions = setTimeout(() => state && state.phase !== "lobby" && ($("captions").innerHTML = ""), 8000);
+          return;
+        }
+        speaking = true;
+        addCaption(line[1]);
+        const done = () => setTimeout(speakNext, 400);
+        voice.onended = done;
+        voice.src = `/audio/${line[0]}.mp3`;
+        voice.muted = !soundOn; // ook zonder geluid loopt de clip: zo blijft de timing gelijk
+        // Mag de browser niet afspelen (nog geen klik op deze pagina), dan een geschatte duur.
+        voice.play().catch(() => setTimeout(speakNext, 1500 + 60 * line[1].length));
+      }
+
+      function addCaption(text) {
+        const box = $("captions");
+        const p = document.createElement("p");
+        p.textContent = text;
+        box.appendChild(p);
+        while (box.children.length > CAPTION_LINES) box.firstElementChild.remove();
+        [...box.children].forEach((el, i) => el.classList.toggle("old", i < box.children.length - 1));
+      }
+
+      function updateSoundButton() {
+        $("sound").textContent = soundOn ? "Sound on" : "Sound off";
+        $("sound").hidden = false;
+      }
+      $("sound").onclick = () => {
+        soundOn = !soundOn;
+        voice.muted = !soundOn;
+        try {
+          localStorage.setItem("cn-screen-sound", soundOn ? "on" : "off");
+        } catch {}
+        updateSoundButton();
+      };
+      if (code) updateSoundButton();
 
       function tally(el, options, winner) {
         const total = options.reduce((n, o) => n + o.count, 0);
