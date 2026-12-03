@@ -35,6 +35,7 @@ public class SessionClient : MonoBehaviour
     public SessionInfo Session { get; private set; } // null = geen sessie
     public string Code => Session != null ? Session.code : "";
     public bool ScreenPaired { get; private set; }
+    public bool ShowStarted { get; private set; } // de begeleider drukte Start op het grote scherm
     public int Screens { get; private set; }
     public int Viewers { get; private set; }
     public Vote LiveVote { get; private set; } // tellingen tijdens een stemming, anders null
@@ -132,6 +133,9 @@ public class SessionClient : MonoBehaviour
 
     // Einde wachtkamer: tutorial klaar en minstens de wachttijd voorbij (of overgeslagen).
     public IEnumerator StartGame() => Call("StartGame", null);
+
+    // Tutorial-moment (bv. "house"): het grote scherm vertelt dan zijn eigen stukje verhaal voor het publiek.
+    public IEnumerator Cue(string cue) => Call("Cue", null, MiniJson.Quote(cue));
 
     public IEnumerator EndSession()
     {
@@ -268,6 +272,9 @@ public class SessionClient : MonoBehaviour
                 ScreenPaired = true;
                 Screens = JsonUtility.FromJson<ScreenPairedEvent>(arg).screens;
                 break;
+            case "ShowStarted":
+                ShowStarted = true;
+                break;
             case "ViewersChanged":
                 Viewers = JsonUtility.FromJson<ViewersChangedEvent>(arg).viewers;
                 break;
@@ -296,6 +303,7 @@ public class SessionClient : MonoBehaviour
     void ResetSessionState()
     {
         ScreenPaired = false;
+        ShowStarted = false;
         Screens = 0;
         Viewers = 0;
         LiveVote = null;

@@ -239,23 +239,100 @@ public class SessionTests
     }
 
     [Fact]
-    public async Task Frames_are_throttled_and_go_stale()
+    public async Task Frames_are_throttled_and_pushed_to_the_screens()
     {
         var s = await Make.PairedSession(_time, _events);
         byte[] a = [0xFF, 0xD8, 0xFF, 1], b = [0xFF, 0xD8, 0xFF, 2];
 
-        Assert.True(s.SetFrame(a));
-        Assert.False(s.SetFrame(b)); // te snel na het vorige
+        Assert.True(await s.SetFrame(a, null));
+        Assert.False(await s.SetFrame(b, null)); // te snel na het vorige
         _time.Advance(TimeSpan.FromMilliseconds(50));
-        Assert.True(s.SetFrame(b));
-        Assert.Same(b, s.GetFrame());
-
-        _time.Advance(TimeSpan.FromSeconds(6)); // game stuurt niets meer
-        Assert.Null(s.GetFrame());
+        Assert.True(await s.SetFrame(b, null));
+        Assert.Equal([a, b], _events.Frames);
 
         await s.End();
         _time.Advance(TimeSpan.FromSeconds(1));
-        Assert.False(s.SetFrame(a));
+        Assert.False(await s.SetFrame(a, null));
+    }
+
+    [Fact]
+    public async Task Start_on_the_big_screen_tells_the_game_once()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        Assert.False(_events.LastState.ShowStarted);
+
+        await s.StartShow();
+        await s.StartShow(); // dubbelklik
+
+        Assert.Single(_events.Game<object>("ShowStarted"));
+        Assert.True(_events.LastState.ShowStarted);
+    }
+
+    [Fact]
+    public async Task Start_needs_a_paired_screen()
+    {
+        var s = Make.Session(_time, _events);
+
+        await Assert.ThrowsAsync<SessionException>(() => s.StartShow());
+        Assert.Empty(_events.Game<object>("ShowStarted"));
+    }
+
+    [Fact]
+    public async Task A_game_that_comes_back_hears_again_that_the_show_started()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        await s.StartShow();
+
+        Assert.True(await s.ResumeGame("new-conn", "token"));
+
+        Assert.Equal(2, _events.Game<object>("ShowStarted").Count());
+    }
+
+    [Fact]
+    public async Task Tutorial_cues_go_to_the_screens()
+    {
+        var s = await Make.PairedSession(_time, _events);
+
+        await s.Cue("intro");
+        await s.Cue("house_2");
+
+        Assert.Equal(["intro", "house_2"], _events.Cues);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Intro")]
+    [InlineData("<script>")]
+    [InlineData("a_cue_name_that_is_far_too_long_x")]
+    public async Task Invalid_cues_are_refused(string cue)
+    {
+        var s = await Make.PairedSession(_time, _events);
+
+        await Assert.ThrowsAsync<SessionException>(() => s.Cue(cue));
+        Assert.Empty(_events.Cues);
+    }
+
+    [Fact]
+    public async Task Cues_after_the_end_are_ignored()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        await s.End();
+
+        await s.Cue("intro");
+
+        Assert.Empty(_events.Cues);
+    }
+
+    [Fact]
+    public async Task Frames_that_arrive_late_are_dropped()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        byte[] newer = [0xFF, 0xD8, 0xFF, 2], older = [0xFF, 0xD8, 0xFF, 1];
+
+        Assert.True(await s.SetFrame(newer, 200));
+        _time.Advance(TimeSpan.FromMilliseconds(50));
+        Assert.False(await s.SetFrame(older, 100)); // ingehaald onderweg: niet terug in de tijd
+        Assert.Equal([newer], _events.Frames);
     }
 
     [Fact]

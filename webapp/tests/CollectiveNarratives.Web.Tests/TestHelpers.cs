@@ -43,6 +43,22 @@ public sealed class RecordingEvents : ISessionEvents
         Moves.Add((code, nextCode, phonesToo));
         return Task.CompletedTask;
     }
+
+    public List<byte[]> Frames { get; } = [];
+
+    public Task Frame(string code, byte[] jpeg)
+    {
+        Frames.Add(jpeg);
+        return Task.CompletedTask;
+    }
+
+    public List<string> Cues { get; } = [];
+
+    public Task Cue(string code, string cue)
+    {
+        Cues.Add(cue);
+        return Task.CompletedTask;
+    }
 }
 
 public static class Make

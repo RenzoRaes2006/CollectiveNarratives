@@ -22,10 +22,11 @@ Dit document is de afspraak tussen de website (map `webapp/`) en het Unity-proje
 
 1. **Start:** de game verbindt met de game key en roept `CreateSession()` aan. Antwoord: een code van 6 cijfers. De game toont die in de bril.
 2. **Koppelen:** iemand opent op de projectorlaptop `collective-narratives.app/screen` en typt de code. De game krijgt `ScreenPaired`.
-3. **Tutorial en wachtkamer:** de game roept `StartTutorial()` aan en start de tutorial (`tutorial_scene`: kijken, lopen, wijzen, grip). Het grote scherm toont de QR, de code, het aantal kijkers en "The player is learning the controls…". Telefoons joinen. Er is geen timer.
-4. **Spel start:** de speler drukt op **Begin** aan het einde van de tutorial. De game roept `StartGame()` aan en laadt `demo_city_night`; de sessie blijft verbonden.
-5. **Spel:** `StartVote`, `StartTogether`, `SetEnding` zoals voorheen.
-6. **Einde:** `EndSession()`. De code werkt meteen niet meer. Telefoons houden hun eindscherm.
+3. **Start:** het grote scherm toont de wachtkamer met QR en code, en een **Start**-knop. Telefoons kunnen al joinen. In de bril staat "Almost ready … the host will start the story from the big screen". Pas als de begeleider op Start drukt (`StartShow()` van het scherm), krijgt de game `ShowStarted` en gaat ze verder. Komt de game terug na een storing, dan stuurt de server `ShowStarted` opnieuw.
+4. **Tutorial en wachtkamer:** de game roept `StartTutorial()` aan en start de tutorial (`tutorial_scene`: een verteller, kijken, lopen, de voordeur openen). Het grote scherm toont het live beeld uit filmische camerastandpunten, met ernaast de QR, de code en het aantal kijkers. Bij elk moment in de tutorial roept de game `Cue(naam)` aan (`intro`, `house`, `door`, `inside`); het scherm speelt dan zijn eigen vertellerszinnen voor het publiek af (`wwwroot/audio/aud_*.mp3`, met ondertitels). Telefoons joinen en krijgen het verhaal in een paar zinnen. Er is geen timer.
+5. **Spel start:** de speler loopt door de voordeur naar binnen. De game roept `StartGame()` aan en laadt `demo_city_night`; de sessie blijft verbonden.
+6. **Spel:** `StartVote`, `StartTogether`, `SetEnding` zoals voorheen.
+7. **Einde:** `EndSession()`. De code werkt meteen niet meer. Telefoons houden hun eindscherm.
 
 Telefoons kunnen pas joinen na stap 2 (daarvoor staat de code alleen in de bril). Late kijkers kunnen tijdens het spel nog joinen: de code staat klein onderaan het grote scherm.
 
@@ -70,7 +71,7 @@ In `CN_VR/Assets/ApplicationConnection/` (scene `Assets/Scenes/ApplicationConnec
 
 | Bestand | Wat |
 |---|---|
-| `Scripts/SessionClient.cs` | De koppeling. Coroutines: `StartSession`, `StartTutorial`, `StartGame`, `RunVote`, `Decide`, `StartTogether`, `SetEnding`, `EndSession`. Eigenschappen: `Code`, `ScreenPaired`, `Viewers`, `LiveVote`, `Connected`, `LastError`. Verbindt zelf opnieuw en hervat de sessie. |
+| `Scripts/SessionClient.cs` | De koppeling. Coroutines: `StartSession`, `StartTutorial`, `StartGame`, `Cue`, `RunVote`, `Decide`, `StartTogether`, `SetEnding`, `EndSession`. Eigenschappen: `Code`, `ScreenPaired`, `Viewers`, `LiveVote`, `Connected`, `LastError`. Verbindt zelf opnieuw en hervat de sessie. |
 | `Scripts/Net/SignalRConnection.cs` | Kleine SignalR-client (JSON over WebSockets), zonder packages. Getest vanuit `webapp/tests`. |
 | `Scripts/Net/MiniJson.cs` | Haalt SignalR-berichten uit elkaar; de inhoud gaat daarna naar `JsonUtility`. |
 | `Scripts/ServerConfig.cs` + `Resources/ServerConfig.asset` | Serveradres en game key. In de Editor `http://localhost:5000`, in een build `https://collective-narratives.app`. |
@@ -133,6 +134,7 @@ De game verbindt met de game key als `access_token` (querystring bij WebSockets,
 | `ResumeSession(code, gameToken)` | `bool` | Na een verbroken verbinding, binnen 2 minuten. `false`: sessie vervallen, maak een nieuwe. |
 | `StartTutorial()` | – | Na `ScreenPaired`. Fout als er nog geen scherm gekoppeld is. |
 | `StartGame()` | – | Einde wachtkamer. |
+| `Cue(cue)` | – | Moment in de tutorial voor de verteller op het grote scherm. Alleen kleine letters, cijfers en `_`, max. 32 tekens; anders een fout. Na het einde genegeerd. |
 | `StartVote(id, question, options, seconds, message)` | `voteId` (int) | Zie hieronder. Een nieuwe stemming rondt een lopende eerst af. |
 | `StopVote()` | uitslag of `null` | Meteen tellen (normaal niet nodig). |
 | `Decide(voteId, option)` | – | Kevin koos zelf: zet `winner` en `decidedBy: "kevin"`. |
@@ -214,16 +216,16 @@ Fouten (onbekende keuze, sessie afgelopen, ...) komen terug als foutmelding op d
 - Maximum 2 uur per sessie.
 - Alles in het geheugen van de server: een herstart wist lopende sessies. **Niet deployen tijdens een voorstelling.**
 
-## Zicht van de speler (HTTP, niet via de hub)
+## Zicht van de speler
 
-De beelden gaan niet via SignalR: dat zou base64 en grote berichten betekenen. Gewone HTTP is eenvoudiger en sneller.
+De game uploadt via HTTP (geen base64, geen grote berichten naar de hub). De server duwt elk beeld meteen via de hub naar de grote schermen, zodat die niet hoeven te pollen.
 
-| URL | Wie | Wat |
+| Wat | Wie | |
 |---|---|---|
-| `POST /api/sessions/{code}/frame` | game | Body: één JPEG (`Content-Type: image/jpeg`, max. 300 KB). Header `X-Game-Token: <gameToken>`. Antwoord 204; 429 = te snel na het vorige beeld (max. 25 per seconde), gewoon het volgende sturen. |
-| `GET /api/sessions/{code}/frame.jpg` | groot scherm | Het nieuwste beeld, of 204 als er al 5 s geen is. |
+| `POST /api/sessions/{code}/frame` | game | Body: één JPEG (`Content-Type: image/jpeg`, max. 300 KB). Header `X-Game-Token: <gameToken>`. Optioneel `X-Frame-Seq: <oplopend getal>`: een beeld met een lager nummer dan het vorige valt weg (meerdere uploads tegelijk kunnen elkaar inhalen). Antwoord 204 zodra het beeld naar de schermen vertrokken is; 429 = te snel na het vorige beeld (max. 25 per seconde) of ingehaald, gewoon het volgende sturen. |
+| Hub-event `Frame` | groot scherm | De JPEG als base64-string. |
 
-`/screen` haalt ongeveer 8 beelden per seconde op en toont ze groot. Komt er 3 s niets, dan weer het titelbeeld. Samen-actie en einde liggen er bovenop. Testen zonder Unity: op `/host` het vakje “Nep-spelerzicht sturen” aanvinken.
+De game stuurt standaard 15 beelden per seconde, met tot 3 uploads tegelijk. `/screen` toont ze groot. Komt er 3 s niets, dan weer het titelbeeld. Samen-actie en einde liggen er bovenop. Testen zonder Unity: op `/host` het vakje “Nep-spelerzicht sturen” aanvinken.
 
 ## Nog niet gebouwd
 

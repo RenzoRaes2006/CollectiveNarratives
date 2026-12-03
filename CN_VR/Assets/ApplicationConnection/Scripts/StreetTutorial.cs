@@ -1,39 +1,67 @@
+using System;
+using System.Collections;
 using Unity.XR.CoreUtils;
 using UnityEngine;
+using UnityEngine.Serialization;
+using UnityEngine.UI;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
 
 // Tutorial op straat (tutorial_scene). ApplicationConnection zet eerst de code op bord 1 en roept Begin() aan
-// zodra het grote scherm gekoppeld is. Elke stap is pas klaar als de speler de actie echt doet:
-//   1. rondkijken (links en rechts)  2. naar bord 2 lopen  3. naar de klink van de deur wijzen (blauw)
-//   4. de klink vastpakken (grip) en de deur openduwen/-trekken  5. door de deur lopen  6. Begin indrukken: IsDone.
-// Zonder deur (oude scene met de box): 3. naar de box wijzen, 4. grip indrukken, dan meteen Begin.
-// Editor zonder bril: N = volgende stap.
+// zodra het grote scherm gekoppeld is. Daarna vertelt de verteller het verhaal en leert de speler ondertussen:
+//   1. intro  2. rondkijken (links en rechts)  3. naar de voordeur lopen (linker stick)
+//   4. de klink vastpakken (grip) en de deur opendoen  5. naar binnen lopen: fade, IsDone, de game start.
+// Elke wachtstap is pas klaar als de speler de actie echt doet. Plan: docs/superpowers/specs/2026-11-30-tutorial-narrator-design.md
+// Editor zonder bril: N = huidige zin of wachtstap overslaan.
 public class StreetTutorial : Tutorial
 {
-    enum Step { Idle, Look, Walk, Point, Grip, Through, Begin, Done }
+    enum Step { Idle, Intro, Look, Walk, Door, Inside, Done }
+
+    // De zinnen van de verteller (opname: Resources/TutorialVoice/<clip>), in volgorde van het storyboard.
+    static readonly (string clip, string line)[] Lines =
+    {
+        ("tut_01_intro", "This is Kevin. Kevin is standing in the snow on Christmas Eve, which is already a questionable decision."),
+        ("tut_02_you", "Oh, and Kevin is you. Congratulations."),
+        ("tut_03_look", "Have a look around, Kevin. Turn your head to the left… and to the right."),
+        ("tut_04_street", "Lovely street. Lights on every house. Every house except one. That dark one is yours."),
+        ("tut_05_walk", "Kevin decides to go home. Kevin does this by pushing the left stick forward. Go on. Push it."),
+        ("tut_06_lights", "Strange. The lights are off. Mum always leaves the lights on."),
+        ("tut_07_door", "Reach for the door handle. Squeeze GRIP, the button under your middle finger, and pull the door open."),
+        ("tut_08_creak", "The door creaks open. Nobody shouts hello."),
+        ("tut_11_inside", "Step inside when you're ready."),
+        ("tut_13_luck", "Good luck, Kevin. I hear there have been burglars in the neighbourhood."),
+        ("tut_12_merry", "Merry Christmas, Kevin."),
+    };
 
     public TutorialSign sign1;
-    [Tooltip("Bord 2 met box en Begin-knop; staat uit tot de speler moet lopen")]
+    [Tooltip("Spullen bij de voordeur (loopzone); staan uit tot de speler het huis ziet")]
     public GameObject station2;
-    public TutorialSign sign2;
-    [Tooltip("De klink van de tutorial-deur (of de oude box): blauw als je ernaar wijst, groen als je hem vastpakt")]
-    public ColorOnInteract box;
-    [Tooltip("De deur van de tutorial (Renzo, 30/11). Leeg = de oude box-stap.")]
+    public Narrator narrator;
+    [Tooltip("Pijl boven het huis; staat aan van 'that dark one is yours' tot de deur open is")]
+    public GameObject homeArrow;
+    [Tooltip("De voordeur (VRDoor). Op slot tot de verteller zegt dat je hem mag openen.")]
     public VRDoor door;
+    [Tooltip("Klink van de deur: blauw als je ernaar wijst")]
+    [FormerlySerializedAs("box")] public ColorOnInteract handle;
     [Tooltip("Zo ver (graden) moet de deur open staan voor de stap 'deur openen' klaar is")]
-    public float doorOpenAngle = 40f;
-    public ColorOnInteract beginButton;
-    [Tooltip("Zone bij bord 2: de stap 'lopen' is klaar zodra het hoofd erin staat")]
+    public float doorOpenAngle = 35f;
+    [Tooltip("Zone voor de voordeur: de stap 'lopen' is klaar zodra het hoofd erin staat")]
     public Collider walkZone;
     public GripHint[] gripHints;
     [Tooltip("Zo ver (graden) moet de speler naar links en naar rechts kijken")]
     public float lookThreshold = 70f;
+    [Header("Publiek: filmische shots op het grote scherm (leeg = zicht van de speler)")]
+    public Transform shotStreet;
+    public Transform shotHouse;
+    public Transform shotDoor;
 
     Step step;
     float startYaw, minYaw, maxYaw;
-    SessionClient session;
+    bool skipWait;
+    Vector3 doorCenter;
+    GameObject fade;
 
     public override TutorialSign Sign => sign1;
     // Voor de debug-overlay: stap en plek van het hoofd t.o.v. de start (x = zijwaarts, z = de straat in).
@@ -48,25 +76,179 @@ public class StreetTutorial : Tutorial
     public override void Begin()
     {
         IsDone = false;
-        var cam = Camera.main;
-        startYaw = cam != null ? cam.transform.eulerAngles.y : 0f;
-        minYaw = maxYaw = 0f;
-        Go(Step.Look);
+        StopAllCoroutines();
+        if (sign1 != null) sign1.gameObject.SetActive(false); // de koppelcode weg: vanaf nu alleen de verteller (ondertitels)
+        StartCoroutine(Run());
     }
 
     public override void ResetTutorial()
     {
+        StopAllCoroutines();
         IsDone = false;
         bool started = step != Step.Idle;
         step = Step.Idle;
-        if (sign1 != null) sign1.gameObject.SetActive(true); // de nieuwe code komt hier
+        if (narrator != null) narrator.Stop();
+        AllowWalking(true);
+        if (fade != null) Destroy(fade);
+        Show(null, null);
+        if (sign1 != null) { sign1.gameObject.SetActive(true); sign1.Show("", "", ""); } // de nieuwe code komt hier
         if (station2 != null) station2.SetActive(false);
-        if (box != null) box.ResetBox();
-        if (beginButton != null) { beginButton.ResetBox(); beginButton.gameObject.SetActive(false); }
-        if (door != null) door.SwingTo(0f, 180f);
+        if (homeArrow != null) homeArrow.SetActive(false);
+        if (handle != null) handle.ResetBox();
+        if (door != null) { door.SwingTo(0f, 180f); door.Locked = true; }
         ShowGripHints(false);
         if (started) MovePlayerToStart();
     }
+
+    IEnumerator Run()
+    {
+        step = Step.Intro;
+        Show(shotStreet, "intro");
+        yield return Say(0);
+        yield return Say(1);
+
+        step = Step.Look;
+        var cam = Camera.main;
+        startYaw = cam != null ? cam.transform.eulerAngles.y : 0f;
+        minYaw = maxYaw = 0f;
+        yield return Say(2);
+        yield return WaitFor(() => LookedAround(minYaw, maxYaw, lookThreshold));
+        if (station2 != null) station2.SetActive(true); // nu ziet de speler zijn huis
+        if (homeArrow != null) homeArrow.SetActive(true);
+        Show(shotHouse, "house");
+        if (door != null) door.Locked = true;
+        yield return Say(3);
+
+        step = Step.Walk;
+        yield return Say(4);
+        yield return WaitFor(() => walkZone == null || (Camera.main != null && walkZone.bounds.Contains(Camera.main.transform.position)));
+
+        step = Step.Door;
+        Show(shotDoor, "door");
+        doorCenter = DoorCenter(); // nu staat de deur nog dicht
+        yield return Say(5);
+        if (door != null) door.Locked = false;
+        if (handle != null) handle.ResetBox(); // wijzen van ver tijdens het lopen telt niet
+        ShowGripHints(true);
+        yield return Say(6);
+        yield return WaitFor(() => door == null || Mathf.Abs(door.OpenAngle) > doorOpenAngle);
+        ShowGripHints(false);
+        if (homeArrow != null) homeArrow.SetActive(false);
+        yield return Say(7);
+        yield return Say(8);
+
+        step = Step.Inside;
+        yield return WaitFor(WentThrough);
+        Show(shotDoor, "inside");
+        yield return Say(9);
+        yield return Say(10);
+        yield return FadeOut(1.5f); // binnen: beeld naar zwart, dan laadt het huis
+
+        step = Step.Done;
+        IsDone = true;
+    }
+
+    // Tijdens een zin kan de speler niet lopen (wel rondkijken en draaien): zo staat niemand al binnen
+    // terwijl de verteller nog bezig is.
+    IEnumerator Say(int i)
+    {
+        if (narrator == null) yield break;
+        AllowWalking(false);
+        yield return narrator.Say(Lines[i].clip, Lines[i].line);
+        AllowWalking(true);
+    }
+
+    // Wat het publiek ziet (shot) en hoort: de cue laat het grote scherm zijn eigen stukje verhaal vertellen.
+    void Show(Transform shot, string cue)
+    {
+        var streamer = FindFirstObjectByType<PlayerViewStreamer>();
+        if (streamer != null) streamer.Shot = shot;
+        var session = FindFirstObjectByType<SessionClient>();
+        if (cue != null && session != null && session.Connected && session.Session != null) StartCoroutine(session.Cue(cue));
+    }
+
+    static void AllowWalking(bool on)
+    {
+        var origin = FindFirstObjectByType<XROrigin>();
+        if (origin == null) return;
+        foreach (var m in origin.GetComponentsInChildren<ContinuousMoveProvider>(true)) m.enabled = on; // linker stick
+        foreach (var m in origin.GetComponentsInChildren<ConstrainedMoveProvider>(true)) m.enabled = on; // grab move
+    }
+
+    IEnumerator WaitFor(Func<bool> done)
+    {
+        skipWait = false;
+        while (!done() && !skipWait) yield return null;
+        skipWait = false;
+    }
+
+    void Update()
+    {
+        if (step == Step.Idle || step == Step.Done) return;
+        if (EditorNextPressed()) SkipStep();
+
+        var cam = Camera.main;
+        if (step == Step.Look && cam != null)
+        {
+            float yaw = Mathf.DeltaAngle(startYaw, cam.transform.eulerAngles.y);
+            minYaw = Mathf.Min(minYaw, yaw);
+            maxYaw = Mathf.Max(maxYaw, yaw);
+        }
+    }
+
+    // Huidige zin of wachtstap overslaan (Editor: N). Ook voor testen.
+    public void SkipStep()
+    {
+        if (step == Step.Idle || step == Step.Done) return;
+        if (narrator != null) narrator.Skip();
+        skipWait = true;
+    }
+
+    // Zwart vlak vlak voor de ogen (kind van de camera) dat langzaam dichtgaat.
+    IEnumerator FadeOut(float seconds)
+    {
+        var cam = Camera.main;
+        if (cam == null) yield break;
+        fade = new GameObject("Fade", typeof(Canvas));
+        fade.transform.SetParent(cam.transform, false);
+        fade.transform.localPosition = new Vector3(0f, 0f, 0.2f);
+        var canvas = fade.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.sortingOrder = 1000;
+        var rt = (RectTransform)fade.transform;
+        rt.sizeDelta = new Vector2(100f, 100f);
+        rt.localScale = Vector3.one * 0.01f; // 1 x 1 m op 20 cm: dekt het hele zicht
+        var black = new GameObject("Zwart", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        black.transform.SetParent(fade.transform, false);
+        black.rectTransform.sizeDelta = rt.sizeDelta;
+        black.raycastTarget = false;
+        fade.layer = black.gameObject.layer = PlayerViewStreamer.CaptionLayer; // niet in het publieksbeeld
+        for (float t = 0f; t < seconds; t += Time.deltaTime)
+        {
+            black.color = new Color(0f, 0f, 0f, t / seconds);
+            yield return null;
+        }
+        black.color = Color.black;
+    }
+
+    // Door de deur: het hoofd staat aan de andere kant van de deuropening dan de start van de straat.
+    bool WentThrough()
+    {
+        var cam = Camera.main;
+        if (cam == null || door == null) return true;
+        var street = Flat(transform.parent.position - doorCenter).normalized;
+        return Vector3.Dot(Flat(cam.transform.position - doorCenter), street) < -0.4f;
+    }
+
+    // Midden van de deuropening: het midden van het dichte deurblad.
+    Vector3 DoorCenter()
+    {
+        if (door == null) return transform.position;
+        var r = door.GetComponent<Renderer>();
+        return r != null ? r.bounds.center : door.transform.position;
+    }
+
+    static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
 
     // Sessie kwijt midden in de tutorial: speler terug naar de start, voor bord 1 met de nieuwe code.
     void MovePlayerToStart()
@@ -76,105 +258,6 @@ public class StreetTutorial : Tutorial
         origin.transform.SetPositionAndRotation(transform.parent.position, transform.parent.rotation);
         Physics.SyncTransforms();
     }
-
-    void Go(Step next)
-    {
-        step = next;
-        switch (next)
-        {
-            case Step.Look:
-                sign1.Show("Look around", "", "Turn your head to the left and to the right.");
-                break;
-            case Step.Walk:
-                station2.SetActive(true);
-                sign1.Show("Walk", "", "Push the left stick to walk to the next sign.");
-                sign2.Show("Over here!", "", "Walk up to this sign.");
-                break;
-            case Step.Point:
-                sign1.Show("", "", "");
-                sign1.gameObject.SetActive(false); // de speler staat nu bij bord 2
-                box.ResetBox(); // wijzen van ver tijdens het lopen telt niet
-                doorCenter = DoorCenter(); // nu staat de deur nog dicht
-                if (door != null) sign2.Show("Point at the door handle", "", "Aim your hand at the handle of the door. It turns blue.");
-                else sign2.Show("Point at the box", "", "Aim your hand at the box.");
-                break;
-            case Step.Grip:
-                ShowGripHints(true);
-                if (door != null) sign2.Show("Open the door", "", "Grab the handle with GRIP (the button under your middle finger, the glowing yellow one) and keep holding it. Move your hand to push or pull the door open.");
-                else sign2.Show("Press GRIP", "", "Squeeze the button under your middle finger, on the inside of the controller. Look at your hand: it's the glowing yellow one.");
-                break;
-            case Step.Through:
-                ShowGripHints(false);
-                // Aan welke kant van de deur staat de speler nu? Klaar zodra hij aan de andere kant staat.
-                var c = Camera.main;
-                throughSide = c != null ? Flat(c.transform.position - doorCenter).normalized : Vector3.forward;
-                sign2.Show("Walk through", "", "Let go of the handle and walk through the open door.");
-                break;
-            case Step.Begin:
-                beginButton.gameObject.SetActive(true);
-                break;
-            case Step.Done:
-                ShowGripHints(false);
-                sign2.Show("Here we go!", "", "");
-                IsDone = true;
-                break;
-        }
-    }
-
-    void Update()
-    {
-        if (step == Step.Idle || step == Step.Done) return;
-        if (EditorNextPressed()) { SkipStep(); return; }
-
-        var cam = Camera.main;
-        switch (step)
-        {
-            case Step.Look:
-                if (cam == null) return;
-                float yaw = Mathf.DeltaAngle(startYaw, cam.transform.eulerAngles.y);
-                minYaw = Mathf.Min(minYaw, yaw);
-                maxYaw = Mathf.Max(maxYaw, yaw);
-                if (LookedAround(minYaw, maxYaw, lookThreshold)) Go(Step.Walk);
-                break;
-            case Step.Walk:
-                if (cam != null && walkZone.bounds.Contains(cam.transform.position)) Go(Step.Point);
-                break;
-            case Step.Point:
-                if (box.WasHovered) Go(Step.Grip);
-                break;
-            case Step.Grip:
-                if (door != null ? Mathf.Abs(door.OpenAngle) >= doorOpenAngle : box.WasSelected) Go(door != null ? Step.Through : Step.Begin);
-                break;
-            case Step.Through:
-                if (cam != null && Vector3.Dot(Flat(cam.transform.position - doorCenter), throughSide) < -0.4f) Go(Step.Begin);
-                break;
-            case Step.Begin:
-                if (session == null) session = FindFirstObjectByType<SessionClient>();
-                int viewers = session != null ? session.Viewers : 0;
-                sign2.Show("You're ready", "", $"{viewers} {(viewers == 1 ? "viewer has" : "viewers have")} joined.\nPoint at Begin and press GRIP to start the story.");
-                if (beginButton.WasSelected) Go(Step.Done);
-                break;
-        }
-    }
-
-    // Volgende stap zonder de actie (Editor: N). Ook voor testen.
-    public void SkipStep()
-    {
-        if (step == Step.Idle || step == Step.Done) return;
-        Go(step == Step.Grip && door == null ? Step.Begin : step + 1);
-    }
-
-    Vector3 throughSide = Vector3.forward, doorCenter;
-
-    // Midden van de deuropening: het scharnier plus de helft van het dichte deurblad.
-    Vector3 DoorCenter()
-    {
-        if (door == null) return transform.position;
-        var r = door.GetComponent<Renderer>();
-        return r != null ? r.bounds.center : door.transform.position;
-    }
-
-    static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
 
     void ShowGripHints(bool on)
     {

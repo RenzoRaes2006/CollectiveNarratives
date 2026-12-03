@@ -31,17 +31,29 @@
 
       <!-- Wachtkamer: publiek joint, speler doet de tutorial -->
       <section id="lobby" hidden>
+        <!-- Live beeld uit de tutorial (filmische shots) met de verteller voor het publiek -->
+        <div class="card player-view lobby-view">
+          <img id="lobby-video" class="player-video" alt="The street where Kevin lives" hidden />
+          <div class="lobby-title" id="lobby-title">
+            <div class="logo"><span class="home">Alone</span><span class="alone">at Christmas</span></div>
+            <p class="muted big-text">The story is about to begin…</p>
+          </div>
+          <!-- Pas na Start begint de tutorial: tijd om iedereen te laten scannen en de speler klaar te zetten -->
+          <div class="overlay start-overlay" id="start-overlay" hidden>
+            <p class="big-text">Let everyone scan the code and grab a seat.</p>
+            <button class="big-button start-btn" id="start-show">Start</button>
+            <p class="muted" id="start-hint">The player waits in the headset until you press Start.</p>
+          </div>
+        </div>
+        <div class="lobby-side">
         <div class="qr-card"><img id="lobby-qr" alt="QR code to the voting page" /></div>
         <div class="join-info">
-          <div class="logo" style="text-align: left"><span class="home">Alone</span><span class="alone">at Christmas</span></div>
           <p class="step">Scan the QR code or go to</p>
           <p class="url" id="lobby-host"></p>
           <p class="step">and enter the code</p>
           <p class="code-digits" id="lobby-code"></p>
           <p class="viewers"><strong id="lobby-viewers">0</strong> <span id="lobby-viewers-word">viewers</span> connected</p>
-          <div class="countdown">
-            <p id="lobby-countdown">The player is learning the controls…</p>
-          </div>
+        </div>
         </div>
       </section>
 
@@ -84,10 +96,6 @@
             </div>
             <p class="muted" id="vote-idle">Waiting for the first choice...</p>
           </div>
-          <div class="card minimap">
-            <p class="panel-title">Minimap</p>
-            <p>Coming soon</p>
-          </div>
         </div>
 
         <div class="card footer">
@@ -111,7 +119,10 @@
       </div>
     </div>
 
+    <!-- Verteller voor het publiek: de laatste zinnen blijven even staan, voor wie net aan het joinen was -->
+    <div class="captions" id="captions" aria-live="polite"></div>
     <div class="status" id="status" hidden>Connecting...</div>
+    <button class="sound-btn" id="sound" hidden></button>
     <button class="fullscreen-btn" id="fullscreen">Full screen</button>
 
     <script src="/js/lib/signalr.min.js"></script>
@@ -187,7 +198,7 @@
         keepAwake();
 
         hub = startHub({
-          on: { State: render, SessionEnded: onEnded, SessionMoved: (e) => location.replace(`/screen/${e.code}`) },
+          on: { State: render, Frame: showFrame, Cue: onCue, SessionEnded: onEnded, SessionMoved: (e) => location.replace(`/screen/${e.code}`) },
           onStatus: (online) => {
             setStatus($("status"), online, "Connected", "Connection lost, retrying...");
             if (online) hubOnline = true;
@@ -230,6 +241,7 @@
         function onEnded() {
           finished = true;
           hub.stop();
+          stopNarration(); // game gestopt: verteller en speeldoos zwijgen meteen
           $("status").hidden = true;
           if (!(state && state.ending)) showProblem("The game stopped", "Waiting for the game to start again...");
           if (screenKey) followNextSession(code, "screen", "screenKey=" + encodeURIComponent(screenKey), 30);
@@ -253,7 +265,25 @@
       function renderLobby(s) {
         $("lobby-viewers").textContent = s.viewers;
         plural(s.viewers, $("lobby-viewers-word"));
+        updateLobbyView();
+        $("start-overlay").hidden = !!s.showStarted;
+        startMusic();
         show("lobby");
+      }
+
+      $("start-show").onclick = async () => {
+        $("start-show").disabled = true;
+        try {
+          await hub.invoke("StartShow");
+        } catch {
+          $("start-show").disabled = false;
+          $("start-hint").textContent = "Couldn't start. Check the connection and try again.";
+        }
+      };
+
+      function updateLobbyView() {
+        $("lobby-video").hidden = !hasVideo();
+        $("lobby-title").hidden = hasVideo();
       }
 
       function renderGame(s) {
@@ -266,7 +296,6 @@
         updateMainView();
         if (s.ending) renderEnding(s);
         else if (s.together.active) renderTogether(s.together);
-        pollFrames();
 
         // Stemming rechts
         $("vote-active").hidden = !s.active;
@@ -275,6 +304,7 @@
         if (s.active) renderVote(s.vote);
         else if (s.last) renderLast(s.last);
 
+        stopMusic();
         show("game");
       }
 
@@ -302,8 +332,7 @@
       }
 
       // ---------- Zicht van de speler ----------
-      // Haalt telkens het nieuwste beeld op (± 15 per seconde). Komt er 3 s niets, dan weer het titelbeeld.
-      let polling = false;
+      // De server duwt elk beeld via de hub (± 15 per seconde, base64-JPEG). Komt er 3 s niets, dan weer het titelbeeld.
       let lastFrameAt = 0;
       let hadVideo = false; // ooit beeld gehad: valt het daarna weg, dan is er iets mis
 
@@ -317,31 +346,178 @@
         $("view-title").hidden = !!overlay || hasVideo();
       }
 
-      async function pollFrames() {
-        if (polling || !code) return;
-        polling = true;
-        const img = $("view-video");
-        while (!finished) {
-          const started = performance.now();
-          let got = false;
-          try {
-            const res = await fetch(`/api/sessions/${code}/frame.jpg`, { cache: "no-store" });
-            if (res.status === 200) {
-              const url = URL.createObjectURL(await res.blob());
-              const previous = img.src;
-              img.onload = () => previous.startsWith("blob:") && URL.revokeObjectURL(previous);
-              img.src = url;
-              lastFrameAt = Date.now();
-              hadVideo = true;
-              got = true;
-            }
-          } catch {}
-          updateMainView();
-          const wait = got ? Math.max(0, 66 - (performance.now() - started)) : 1000;
-          await new Promise((r) => setTimeout(r, wait));
-        }
-        polling = false;
+      function showFrame(jpegBase64) {
+        if (finished) return;
+        const lobby = state && state.phase === "lobby";
+        $(lobby ? "lobby-video" : "view-video").src = "data:image/jpeg;base64," + jpegBase64;
+        lastFrameAt = Date.now();
+        hadVideo = true;
+        if (lobby) updateLobbyView();
+        else updateMainView();
       }
+
+      // ---------- Verteller voor het publiek ----------
+      // De game stuurt een cue per moment in de tutorial; het scherm vertelt dan zijn eigen tekst (andere zinnen dan
+      // in de bril: hier legt de verteller uit dat het publiek beslist). Zinnen komen in een wachtrij, nooit door elkaar.
+      const NARRATION = {
+        intro: [
+          ["aud_01_intro", "Good evening, everyone. Meet Kevin. It's Christmas Eve, and Kevin is about to walk home to a very empty house."],
+          ["aud_02_you", "Kevin doesn't know it yet, but tonight he isn't the one in charge. You are."],
+          ["aud_03_join", "Take out your phone and scan the code. Every time Kevin has to make a choice, you vote, and Kevin does what the majority wants."],
+        ],
+        house: [["aud_04_house", "There it is. The dark house at the end of the street. His family has left for the holidays, and there have been burglars in the neighbourhood lately."]],
+        door: [["aud_05_door", "Look at him, reaching for the handle. So brave. So small. So very alone."]],
+        inside: [["aud_06_inside", "And in he goes. From here on, Kevin's fate is in your hands. Choose wisely. Or don't. It's more fun that way."]],
+      };
+      const CAPTION_LINES = 3; // zoveel zinnen blijven staan
+      const voice = new Audio();
+      const lines = [];
+      let speaking = false;
+      let clearCaptions = 0;
+      let soundOn = true;
+      try {
+        soundOn = localStorage.getItem("cn-screen-sound") !== "off";
+      } catch {}
+
+      function onCue(cue) {
+        lines.push(...(NARRATION[cue] || []));
+        if (!speaking) speakNext();
+      }
+
+      function speakNext() {
+        if (finished) return; // een geplande volgende zin na het einde van de sessie
+        const line = lines.shift();
+        if (!line) {
+          speaking = false;
+          setMusicLevel();
+          // Na het spel-begin verdwijnen de ondertitels; in de wachtkamer blijven ze staan als "verhaal tot nu".
+          clearTimeout(clearCaptions);
+          clearCaptions = setTimeout(() => state && state.phase !== "lobby" && ($("captions").innerHTML = ""), 8000);
+          return;
+        }
+        speaking = true;
+        setMusicLevel();
+        addCaption(line[1]);
+        const done = () => setTimeout(speakNext, 400);
+        voice.onended = done;
+        voice.src = `/audio/${line[0]}.mp3`;
+        voice.muted = !soundOn; // ook zonder geluid loopt de clip: zo blijft de timing gelijk
+        // Mag de browser niet afspelen (nog geen klik op deze pagina), dan een geschatte duur.
+        voice.play().catch(() => setTimeout(speakNext, 1500 + 60 * line[1].length));
+      }
+
+      function stopNarration() {
+        lines.length = 0;
+        voice.onended = null;
+        voice.pause();
+        speaking = false;
+        clearTimeout(clearCaptions);
+        $("captions").innerHTML = "";
+        stopMusic();
+      }
+
+      function addCaption(text) {
+        const box = $("captions");
+        const p = document.createElement("p");
+        p.textContent = text;
+        box.appendChild(p);
+        while (box.children.length > CAPTION_LINES) box.firstElementChild.remove();
+        [...box.children].forEach((el, i) => el.classList.toggle("old", i < box.children.length - 1));
+      }
+
+      function updateSoundButton() {
+        $("sound").textContent = soundOn ? "Sound on" : "Sound off";
+        $("sound").hidden = false;
+      }
+      $("sound").onclick = () => {
+        soundOn = !soundOn;
+        voice.muted = !soundOn;
+        setMusicLevel();
+        try {
+          localStorage.setItem("cn-screen-sound", soundOn ? "on" : "off");
+        } catch {}
+        updateSoundButton();
+      };
+      if (code) updateSoundButton();
+
+      // ---------- Speeldoos: zacht kerstdeuntje in de wachtkamer ----------
+      // Silent Night (publiek domein) als speeldoos, gemaakt in de browser: geen bestand, geen licentie.
+      // Zachter terwijl de verteller praat, uit met de geluidsknop, en weg zodra het spel begint.
+      const BEAT = 0.55; // seconden per tel
+      const MELODY = [ // [midi-noot, tellen]
+        [67, 1.5], [69, 0.5], [67, 1], [64, 3], [67, 1.5], [69, 0.5], [67, 1], [64, 3],
+        [74, 2], [74, 1], [71, 3], [72, 2], [72, 1], [67, 3],
+        [69, 2], [69, 1], [72, 1.5], [71, 0.5], [69, 1], [67, 1.5], [69, 0.5], [67, 1], [64, 3],
+        [69, 2], [69, 1], [72, 1.5], [71, 0.5], [69, 1], [67, 1.5], [69, 0.5], [67, 1], [64, 3],
+        [74, 2], [74, 1], [77, 1.5], [74, 0.5], [71, 1], [72, 3], [76, 3],
+        [72, 1.5], [67, 0.5], [64, 1], [67, 1.5], [65, 0.5], [62, 1], [60, 6],
+      ];
+      let musicCtx = null;
+      let musicGain = null;
+      let musicTimer = 0;
+
+      function musicLevel() {
+        return !soundOn ? 0 : speaking ? 0.04 : 0.14;
+      }
+
+      function setMusicLevel() {
+        if (musicGain) musicGain.gain.setTargetAtTime(musicLevel(), musicCtx.currentTime, 0.5);
+      }
+
+      function startMusic() {
+        if (musicCtx) return;
+        try {
+          musicCtx = new AudioContext();
+        } catch {
+          return;
+        }
+        musicGain = musicCtx.createGain();
+        musicGain.gain.value = 0;
+        musicGain.connect(musicCtx.destination);
+        setMusicLevel();
+        playMelody(musicCtx.currentTime + 0.5);
+      }
+
+      function stopMusic() {
+        if (!musicCtx) return;
+        const ctx = musicCtx;
+        clearTimeout(musicTimer);
+        musicGain.gain.setTargetAtTime(0, ctx.currentTime, 0.6);
+        setTimeout(() => ctx.close(), 3000);
+        musicCtx = null;
+        musicGain = null;
+      }
+
+      function playMelody(start) {
+        let t = start;
+        for (const [midi, beats] of MELODY) {
+          chime(midi + 12, t); // een octaaf hoger: speeldoos
+          t += beats * BEAT;
+        }
+        const next = t + 2 * BEAT; // korte pauze, dan opnieuw
+        musicTimer = setTimeout(() => musicCtx && playMelody(next), Math.max(0, (t - musicCtx.currentTime - 1) * 1000));
+      }
+
+      // Eén speeldoostoon: grondtoon plus een zachte boventoon, kort aanslaan en lang uitklinken.
+      function chime(midi, t) {
+        const f = 440 * Math.pow(2, (midi - 69) / 12);
+        const env = musicCtx.createGain();
+        env.gain.setValueAtTime(0, t);
+        env.gain.linearRampToValueAtTime(0.5, t + 0.005);
+        env.gain.exponentialRampToValueAtTime(0.001, t + 2.4);
+        env.connect(musicGain);
+        for (const [mult, level] of [[1, 1], [2, 0.25], [3, 0.08]]) {
+          const osc = musicCtx.createOscillator();
+          const g = musicCtx.createGain();
+          osc.frequency.value = f * mult;
+          g.gain.value = level;
+          osc.connect(g).connect(env);
+          osc.start(t);
+          osc.stop(t + 2.5);
+        }
+      }
+      // Browsers starten geluid pas na een klik: elke klik op de pagina zet de speeldoos (opnieuw) aan.
+      document.addEventListener("click", () => musicCtx && musicCtx.resume());
 
       function tally(el, options, winner) {
         const total = options.reduce((n, o) => n + o.count, 0);
@@ -395,6 +571,7 @@
 
       setInterval(() => {
         updateTrouble();
+        if (state) updateMainView(); // beeld weggevallen: terug naar het titelbeeld
         if (state && state.active) {
           const left = Math.max(0, voteEndsAt - Date.now());
           $("vote-bar").style.width = (left / (state.vote.seconds * 1000)) * 100 + "%";

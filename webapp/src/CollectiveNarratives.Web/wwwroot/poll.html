@@ -22,6 +22,7 @@
       <!-- Wachten tussen keuzes (en in de wachtkamer) -->
       <section id="wait" class="center">
         <h1>You are fate</h1>
+        <p class="lore" id="lore" hidden>It's Christmas Eve. Kevin is home alone, and there have been burglars in the neighbourhood. Whenever Kevin has to make a choice, you vote. Whatever most of you pick, he does.</p>
         <p>Kevin can't hear you, so feel free to talk out loud.</p>
         <p class="muted" id="wait-text">Waiting for the next choice...</p>
       </section>
@@ -155,6 +156,7 @@
           return show("result");
         }
         $("wait-text").textContent = s.phase === "lobby" ? "The game is about to start..." : "Waiting for the next choice...";
+        $("lore").hidden = s.phase !== "lobby"; // wie net joint, krijgt meteen het verhaal en de regel
         show("wait");
       }
 

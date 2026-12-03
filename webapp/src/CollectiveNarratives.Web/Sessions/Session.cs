@@ -17,6 +17,12 @@ public interface ISessionEvents
 
     // Dezelfde game startte een nieuwe sessie: naar de schermen, en naar de telefoons alleen als die mee mogen.
     Task Moved(string code, string nextCode, bool phonesToo);
+
+    // Naar de grote schermen: het nieuwste beeld van de speler (JPEG).
+    Task Frame(string code, byte[] jpeg);
+
+    // Naar de grote schermen: een moment in de tutorial (bv. "house"); het scherm vertelt dan zijn eigen stukje verhaal.
+    Task Cue(string code, string cue);
 }
 
 // Fout die de game of een browser te zien krijgt (de hub maakt er een HubException van).
@@ -38,6 +44,7 @@ public sealed class Session
     readonly Dictionary<string, string> _phones = []; // connectionId -> clientId (één telefoon kan even 2 verbindingen hebben)
     readonly HashSet<string> _everJoined = []; // clientIds van alle telefoons die ooit meededen
     readonly HashSet<string> _screens = [];
+    bool _showStarted;
     string? _gameConnection;
     DateTimeOffset? _gameLostAt;
 
@@ -135,6 +142,7 @@ public sealed class Session
             _gameConnection = connectionId;
             _gameLostAt = null;
             AddState(fx); // het grote scherm haalt de storingsmelding weg
+            if (_showStarted) fx.Add(() => _events.ToGame(Code, "ShowStarted", new { })); // de game kan het gemist hebben
         }
         _log.LogInformation("Sessie {Code}: game is terug", Code);
         await Run(fx);
@@ -432,32 +440,58 @@ public sealed class Session
 
     // ---------- Zicht van de speler (fase 5a) ----------
 
-    // De game stuurt een paar keer per seconde een JPEG; het grote scherm haalt telkens het nieuwste op.
+    // De game stuurt een paar keer per seconde een JPEG; de server duwt elk beeld meteen door naar de grote schermen.
     public static readonly TimeSpan MinFrameInterval = TimeSpan.FromMilliseconds(40); // max. 25 beelden per seconde
-    public static readonly TimeSpan FrameMaxAge = TimeSpan.FromSeconds(5); // ouder: geen beeld meer tonen
 
-    byte[]? _frame;
     DateTimeOffset _frameAt;
+    long _frameSeq = long.MinValue;
 
-    // false: te snel na het vorige beeld, of de sessie is afgelopen.
-    public bool SetFrame(byte[] jpeg)
+    // seq: oplopend nummer van de game. Er kunnen meerdere beelden tegelijk onderweg zijn; een ingehaald beeld valt weg.
+    // false: te snel na het vorige beeld, ingehaald, of de sessie is afgelopen.
+    public async Task<bool> SetFrame(byte[] jpeg, long? seq)
     {
         var now = _time.GetUtcNow();
         lock (_lock)
         {
             if (_phase == SessionPhase.Ended || now - _frameAt < MinFrameInterval) return false;
-            _frame = jpeg;
+            if (seq is { } n)
+            {
+                if (n <= _frameSeq) return false;
+                _frameSeq = n;
+            }
             _frameAt = now;
-            return true;
         }
+        // Pas antwoorden als het beeld vertrokken is: een traag scherm remt zo de game af in plaats van alles op te stapelen.
+        await _events.Frame(Code, jpeg);
+        return true;
     }
 
-    // Het nieuwste beeld, of null als er (al een tijdje) geen is.
-    public byte[]? GetFrame()
+    // Iemand drukt Start op het grote scherm (alles staat klaar): de game begint dan pas de tutorial.
+    public async Task StartShow()
     {
-        var now = _time.GetUtcNow();
+        var fx = new List<Func<Task>>();
         lock (_lock)
-            return _frame is not null && now - _frameAt <= FrameMaxAge ? _frame : null;
+        {
+            if (_phase == SessionPhase.Pairing) throw new SessionException("No big screen has been paired yet.");
+            if (_phase == SessionPhase.Ended || _showStarted) return;
+            _showStarted = true;
+            _log.LogInformation("Sessie {Code}: show gestart vanaf het grote scherm", Code);
+            fx.Add(() => _events.ToGame(Code, "ShowStarted", new { }));
+            AddState(fx);
+        }
+        await Run(fx);
+    }
+
+    // Tutorial-moment van de game. Alleen korte namen van kleine letters, cijfers en _: het scherm zoekt er een clip mee op.
+    public async Task Cue(string cue)
+    {
+        if (cue is not { Length: > 0 and <= 32 } || !cue.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_'))
+            throw new SessionException("Invalid cue.");
+        lock (_lock)
+        {
+            if (_phase == SessionPhase.Ended) return;
+        }
+        await _events.Cue(Code, cue);
     }
 
     // ---------- Einde ----------
@@ -563,6 +597,7 @@ public sealed class Session
             _lastTogether,
             _ending,
             _history.ToArray(),
-            _gameConnection is not null);
+            _gameConnection is not null,
+            _showStarted);
     }
 }

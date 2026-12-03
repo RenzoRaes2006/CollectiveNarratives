@@ -237,15 +237,17 @@ public class HubTests : IAsyncLifetime
     {
         await using var game = await _server.Connect(TestServer.GameKey);
         var session = await game.InvokeAsync<CreateSessionResult>("CreateSession");
-        Assert.Equal(HttpStatusCode.NoContent, (await _server.Http.GetAsync($"/api/sessions/{session.Code}/frame.jpg")).StatusCode);
+        await using var screen = await _server.Connect();
+        var frame = new TaskCompletionSource<byte[]>();
+        screen.On<byte[]>("Frame", f => frame.TrySetResult(f));
+        await screen.InvokeAsync<JoinResult>("JoinAsScreen", session.Code);
 
-        var posted = await _server.Http.SendAsync(FramePost(session.Code, session.GameToken, FakeJpeg));
+        var post = FramePost(session.Code, session.GameToken, FakeJpeg);
+        post.Headers.Add("X-Frame-Seq", "1234");
+        var posted = await _server.Http.SendAsync(post);
 
         Assert.Equal(HttpStatusCode.NoContent, posted.StatusCode);
-        var frame = await _server.Http.GetAsync($"/api/sessions/{session.Code}/frame.jpg");
-        Assert.Equal("image/jpeg", frame.Content.Headers.ContentType!.MediaType);
-        Assert.Equal(FakeJpeg, await frame.Content.ReadAsByteArrayAsync());
-        Assert.True(frame.Headers.CacheControl!.NoStore);
+        Assert.Equal(FakeJpeg, await frame.Task.Within());
     }
 
     [Fact]
