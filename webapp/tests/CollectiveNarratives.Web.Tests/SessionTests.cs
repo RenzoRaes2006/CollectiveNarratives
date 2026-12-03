@@ -256,6 +256,39 @@ public class SessionTests
     }
 
     [Fact]
+    public async Task Start_on_the_big_screen_tells_the_game_once()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        Assert.False(_events.LastState.ShowStarted);
+
+        await s.StartShow();
+        await s.StartShow(); // dubbelklik
+
+        Assert.Single(_events.Game<object>("ShowStarted"));
+        Assert.True(_events.LastState.ShowStarted);
+    }
+
+    [Fact]
+    public async Task Start_needs_a_paired_screen()
+    {
+        var s = Make.Session(_time, _events);
+
+        await Assert.ThrowsAsync<SessionException>(() => s.StartShow());
+        Assert.Empty(_events.Game<object>("ShowStarted"));
+    }
+
+    [Fact]
+    public async Task A_game_that_comes_back_hears_again_that_the_show_started()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        await s.StartShow();
+
+        Assert.True(await s.ResumeGame("new-conn", "token"));
+
+        Assert.Equal(2, _events.Game<object>("ShowStarted").Count());
+    }
+
+    [Fact]
     public async Task Tutorial_cues_go_to_the_screens()
     {
         var s = await Make.PairedSession(_time, _events);

@@ -171,7 +171,7 @@ body.screen {
 
 .sound-btn {
   position: fixed;
-  left: 7.5vw;
+  left: calc(1.2vw + 6rem); /* naast de Full screen-knop */
   bottom: 0.8vh;
   z-index: 3;
   padding: 4px 10px;
@@ -540,5 +540,35 @@ body.screen {
 @media (prefers-reduced-motion: reduce) {
   .trouble-wait span {
     animation: none;
+  }
+}
+
+/* Start-knop voor de begeleider: de tutorial begint pas na een klik. */
+.start-overlay {
+  text-align: center;
+}
+
+.start-btn {
+  width: min(14vw, 26vh);
+  font-size: 2vw;
+}
+
+.start-btn:disabled {
+  opacity: 0.6;
+  animation: none;
+}
+
+/* Staand of smal scherm: ondertitels over de volle breedte en wat groter. */
+@media (max-aspect-ratio: 1/1) {
+  .captions {
+    left: 3vw;
+    width: 94vw;
+  }
+  .captions p {
+    max-width: 90vw;
+    font-size: 3.6vw;
+  }
+  .captions p.old {
+    font-size: 2.6vw;
   }
 }

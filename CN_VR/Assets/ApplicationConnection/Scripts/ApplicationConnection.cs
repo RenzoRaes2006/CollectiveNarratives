@@ -149,6 +149,19 @@ public class ApplicationConnection : MonoBehaviour
                 StartCoroutine(RunSession()); // sessie vervallen: nieuwe code
                 yield break;
             }
+
+            // 2b. Wachten tot de begeleider op Start drukt op het grote scherm: zo kan iedereen eerst scannen en gaan zitten.
+            while (!sessionClient.ShowStarted && !sessionClient.SessionLost && !offline)
+            {
+                ShowVr("Almost ready", "", "Hang on: the host will start the story from the big screen." + OfflineHint());
+                yield return null;
+            }
+            if (sessionClient.SessionLost)
+            {
+                tutorial.ResetTutorial();
+                StartCoroutine(RunSession()); // sessie vervallen: nieuwe code
+                yield break;
+            }
         }
 
         // 3. Tutorial: het publiek joint ondertussen. Verder zodra de tutorial klaar is.

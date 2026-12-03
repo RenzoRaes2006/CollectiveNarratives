@@ -38,6 +38,12 @@
             <div class="logo"><span class="home">Alone</span><span class="alone">at Christmas</span></div>
             <p class="muted big-text">The story is about to begin…</p>
           </div>
+          <!-- Pas na Start begint de tutorial: tijd om iedereen te laten scannen en de speler klaar te zetten -->
+          <div class="overlay start-overlay" id="start-overlay" hidden>
+            <p class="big-text">Let everyone scan the code and grab a seat.</p>
+            <button class="big-button start-btn" id="start-show">Start</button>
+            <p class="muted" id="start-hint">The player waits in the headset until you press Start.</p>
+          </div>
         </div>
         <div class="lobby-side">
         <div class="qr-card"><img id="lobby-qr" alt="QR code to the voting page" /></div>
@@ -260,9 +266,20 @@
         $("lobby-viewers").textContent = s.viewers;
         plural(s.viewers, $("lobby-viewers-word"));
         updateLobbyView();
+        $("start-overlay").hidden = !!s.showStarted;
         startMusic();
         show("lobby");
       }
+
+      $("start-show").onclick = async () => {
+        $("start-show").disabled = true;
+        try {
+          await hub.invoke("StartShow");
+        } catch {
+          $("start-show").disabled = false;
+          $("start-hint").textContent = "Couldn't start. Check the connection and try again.";
+        }
+      };
 
       function updateLobbyView() {
         $("lobby-video").hidden = !hasVideo();

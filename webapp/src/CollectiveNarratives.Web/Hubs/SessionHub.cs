@@ -125,6 +125,9 @@ public sealed class SessionHub(SessionStore store, JoinGuard guard, PublicUrl pu
 
     // ---------- Groot scherm ----------
 
+    public Task StartShow() =>
+        (Current("screen") ?? throw new HubException("Only a paired big screen can start the show.")).StartShow();
+
     public async Task<JoinResult> JoinAsScreen(string code)
     {
         if (CheckJoin(code, out var session) is { } error) return error;

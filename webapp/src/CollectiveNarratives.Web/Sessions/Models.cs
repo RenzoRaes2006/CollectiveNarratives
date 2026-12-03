@@ -58,7 +58,8 @@ public sealed record SessionState(
     TogetherResult LastTogether,
     string Ending,
     IReadOnlyList<VoteResult> History,
-    bool GameConnected); // false: game gecrasht of verbinding kwijt, het grote scherm toont een storingsmelding
+    bool GameConnected, // false: game gecrasht of verbinding kwijt, het grote scherm toont een storingsmelding
+    bool ShowStarted); // true: iemand drukte Start op het grote scherm, de tutorial mag beginnen
 
 public sealed record CreateSessionResult(string Code, string GameToken, string JoinUrl, string ScreenUrl);
 

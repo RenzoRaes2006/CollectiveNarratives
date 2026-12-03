@@ -22,10 +22,11 @@ Dit document is de afspraak tussen de website (map `webapp/`) en het Unity-proje
 
 1. **Start:** de game verbindt met de game key en roept `CreateSession()` aan. Antwoord: een code van 6 cijfers. De game toont die in de bril.
 2. **Koppelen:** iemand opent op de projectorlaptop `collective-narratives.app/screen` en typt de code. De game krijgt `ScreenPaired`.
-3. **Tutorial en wachtkamer:** de game roept `StartTutorial()` aan en start de tutorial (`tutorial_scene`: een verteller, kijken, lopen, de voordeur openen). Het grote scherm toont het live beeld uit filmische camerastandpunten, met ernaast de QR, de code en het aantal kijkers. Bij elk moment in de tutorial roept de game `Cue(naam)` aan (`intro`, `house`, `door`, `inside`); het scherm speelt dan zijn eigen vertellerszinnen voor het publiek af (`wwwroot/audio/aud_*.mp3`, met ondertitels). Telefoons joinen en krijgen het verhaal in een paar zinnen. Er is geen timer.
-4. **Spel start:** de speler loopt door de voordeur naar binnen. De game roept `StartGame()` aan en laadt `demo_city_night`; de sessie blijft verbonden.
-5. **Spel:** `StartVote`, `StartTogether`, `SetEnding` zoals voorheen.
-6. **Einde:** `EndSession()`. De code werkt meteen niet meer. Telefoons houden hun eindscherm.
+3. **Start:** het grote scherm toont de wachtkamer met QR en code, en een **Start**-knop. Telefoons kunnen al joinen. In de bril staat "Almost ready … the host will start the story from the big screen". Pas als de begeleider op Start drukt (`StartShow()` van het scherm), krijgt de game `ShowStarted` en gaat ze verder. Komt de game terug na een storing, dan stuurt de server `ShowStarted` opnieuw.
+4. **Tutorial en wachtkamer:** de game roept `StartTutorial()` aan en start de tutorial (`tutorial_scene`: een verteller, kijken, lopen, de voordeur openen). Het grote scherm toont het live beeld uit filmische camerastandpunten, met ernaast de QR, de code en het aantal kijkers. Bij elk moment in de tutorial roept de game `Cue(naam)` aan (`intro`, `house`, `door`, `inside`); het scherm speelt dan zijn eigen vertellerszinnen voor het publiek af (`wwwroot/audio/aud_*.mp3`, met ondertitels). Telefoons joinen en krijgen het verhaal in een paar zinnen. Er is geen timer.
+5. **Spel start:** de speler loopt door de voordeur naar binnen. De game roept `StartGame()` aan en laadt `demo_city_night`; de sessie blijft verbonden.
+6. **Spel:** `StartVote`, `StartTogether`, `SetEnding` zoals voorheen.
+7. **Einde:** `EndSession()`. De code werkt meteen niet meer. Telefoons houden hun eindscherm.
 
 Telefoons kunnen pas joinen na stap 2 (daarvoor staat de code alleen in de bril). Late kijkers kunnen tijdens het spel nog joinen: de code staat klein onderaan het grote scherm.
 

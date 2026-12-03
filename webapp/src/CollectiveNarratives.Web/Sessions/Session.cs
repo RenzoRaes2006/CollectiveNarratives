@@ -44,6 +44,7 @@ public sealed class Session
     readonly Dictionary<string, string> _phones = []; // connectionId -> clientId (één telefoon kan even 2 verbindingen hebben)
     readonly HashSet<string> _everJoined = []; // clientIds van alle telefoons die ooit meededen
     readonly HashSet<string> _screens = [];
+    bool _showStarted;
     string? _gameConnection;
     DateTimeOffset? _gameLostAt;
 
@@ -141,6 +142,7 @@ public sealed class Session
             _gameConnection = connectionId;
             _gameLostAt = null;
             AddState(fx); // het grote scherm haalt de storingsmelding weg
+            if (_showStarted) fx.Add(() => _events.ToGame(Code, "ShowStarted", new { })); // de game kan het gemist hebben
         }
         _log.LogInformation("Sessie {Code}: game is terug", Code);
         await Run(fx);
@@ -464,6 +466,22 @@ public sealed class Session
         return true;
     }
 
+    // Iemand drukt Start op het grote scherm (alles staat klaar): de game begint dan pas de tutorial.
+    public async Task StartShow()
+    {
+        var fx = new List<Func<Task>>();
+        lock (_lock)
+        {
+            if (_phase == SessionPhase.Pairing) throw new SessionException("No big screen has been paired yet.");
+            if (_phase == SessionPhase.Ended || _showStarted) return;
+            _showStarted = true;
+            _log.LogInformation("Sessie {Code}: show gestart vanaf het grote scherm", Code);
+            fx.Add(() => _events.ToGame(Code, "ShowStarted", new { }));
+            AddState(fx);
+        }
+        await Run(fx);
+    }
+
     // Tutorial-moment van de game. Alleen korte namen van kleine letters, cijfers en _: het scherm zoekt er een clip mee op.
     public async Task Cue(string cue)
     {
@@ -579,6 +597,7 @@ public sealed class Session
             _lastTogether,
             _ending,
             _history.ToArray(),
-            _gameConnection is not null);
+            _gameConnection is not null,
+            _showStarted);
     }
 }
