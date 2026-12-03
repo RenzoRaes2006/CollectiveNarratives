@@ -90,10 +90,6 @@
             </div>
             <p class="muted" id="vote-idle">Waiting for the first choice...</p>
           </div>
-          <div class="card minimap">
-            <p class="panel-title">Minimap</p>
-            <p>Coming soon</p>
-          </div>
         </div>
 
         <div class="card footer">
@@ -239,6 +235,7 @@
         function onEnded() {
           finished = true;
           hub.stop();
+          stopNarration(); // game gestopt: verteller en speeldoos zwijgen meteen
           $("status").hidden = true;
           if (!(state && state.ending)) showProblem("The game stopped", "Waiting for the game to start again...");
           if (screenKey) followNextSession(code, "screen", "screenKey=" + encodeURIComponent(screenKey), 30);
@@ -263,6 +260,7 @@
         $("lobby-viewers").textContent = s.viewers;
         plural(s.viewers, $("lobby-viewers-word"));
         updateLobbyView();
+        startMusic();
         show("lobby");
       }
 
@@ -289,6 +287,7 @@
         if (s.active) renderVote(s.vote);
         else if (s.last) renderLast(s.last);
 
+        stopMusic();
         show("game");
       }
 
@@ -369,15 +368,18 @@
       }
 
       function speakNext() {
+        if (finished) return; // een geplande volgende zin na het einde van de sessie
         const line = lines.shift();
         if (!line) {
           speaking = false;
+          setMusicLevel();
           // Na het spel-begin verdwijnen de ondertitels; in de wachtkamer blijven ze staan als "verhaal tot nu".
           clearTimeout(clearCaptions);
           clearCaptions = setTimeout(() => state && state.phase !== "lobby" && ($("captions").innerHTML = ""), 8000);
           return;
         }
         speaking = true;
+        setMusicLevel();
         addCaption(line[1]);
         const done = () => setTimeout(speakNext, 400);
         voice.onended = done;
@@ -385,6 +387,16 @@
         voice.muted = !soundOn; // ook zonder geluid loopt de clip: zo blijft de timing gelijk
         // Mag de browser niet afspelen (nog geen klik op deze pagina), dan een geschatte duur.
         voice.play().catch(() => setTimeout(speakNext, 1500 + 60 * line[1].length));
+      }
+
+      function stopNarration() {
+        lines.length = 0;
+        voice.onended = null;
+        voice.pause();
+        speaking = false;
+        clearTimeout(clearCaptions);
+        $("captions").innerHTML = "";
+        stopMusic();
       }
 
       function addCaption(text) {
@@ -403,12 +415,92 @@
       $("sound").onclick = () => {
         soundOn = !soundOn;
         voice.muted = !soundOn;
+        setMusicLevel();
         try {
           localStorage.setItem("cn-screen-sound", soundOn ? "on" : "off");
         } catch {}
         updateSoundButton();
       };
       if (code) updateSoundButton();
+
+      // ---------- Speeldoos: zacht kerstdeuntje in de wachtkamer ----------
+      // Silent Night (publiek domein) als speeldoos, gemaakt in de browser: geen bestand, geen licentie.
+      // Zachter terwijl de verteller praat, uit met de geluidsknop, en weg zodra het spel begint.
+      const BEAT = 0.55; // seconden per tel
+      const MELODY = [ // [midi-noot, tellen]
+        [67, 1.5], [69, 0.5], [67, 1], [64, 3], [67, 1.5], [69, 0.5], [67, 1], [64, 3],
+        [74, 2], [74, 1], [71, 3], [72, 2], [72, 1], [67, 3],
+        [69, 2], [69, 1], [72, 1.5], [71, 0.5], [69, 1], [67, 1.5], [69, 0.5], [67, 1], [64, 3],
+        [69, 2], [69, 1], [72, 1.5], [71, 0.5], [69, 1], [67, 1.5], [69, 0.5], [67, 1], [64, 3],
+        [74, 2], [74, 1], [77, 1.5], [74, 0.5], [71, 1], [72, 3], [76, 3],
+        [72, 1.5], [67, 0.5], [64, 1], [67, 1.5], [65, 0.5], [62, 1], [60, 6],
+      ];
+      let musicCtx = null;
+      let musicGain = null;
+      let musicTimer = 0;
+
+      function musicLevel() {
+        return !soundOn ? 0 : speaking ? 0.04 : 0.14;
+      }
+
+      function setMusicLevel() {
+        if (musicGain) musicGain.gain.setTargetAtTime(musicLevel(), musicCtx.currentTime, 0.5);
+      }
+
+      function startMusic() {
+        if (musicCtx) return;
+        try {
+          musicCtx = new AudioContext();
+        } catch {
+          return;
+        }
+        musicGain = musicCtx.createGain();
+        musicGain.gain.value = 0;
+        musicGain.connect(musicCtx.destination);
+        setMusicLevel();
+        playMelody(musicCtx.currentTime + 0.5);
+      }
+
+      function stopMusic() {
+        if (!musicCtx) return;
+        const ctx = musicCtx;
+        clearTimeout(musicTimer);
+        musicGain.gain.setTargetAtTime(0, ctx.currentTime, 0.6);
+        setTimeout(() => ctx.close(), 3000);
+        musicCtx = null;
+        musicGain = null;
+      }
+
+      function playMelody(start) {
+        let t = start;
+        for (const [midi, beats] of MELODY) {
+          chime(midi + 12, t); // een octaaf hoger: speeldoos
+          t += beats * BEAT;
+        }
+        const next = t + 2 * BEAT; // korte pauze, dan opnieuw
+        musicTimer = setTimeout(() => musicCtx && playMelody(next), Math.max(0, (t - musicCtx.currentTime - 1) * 1000));
+      }
+
+      // Eén speeldoostoon: grondtoon plus een zachte boventoon, kort aanslaan en lang uitklinken.
+      function chime(midi, t) {
+        const f = 440 * Math.pow(2, (midi - 69) / 12);
+        const env = musicCtx.createGain();
+        env.gain.setValueAtTime(0, t);
+        env.gain.linearRampToValueAtTime(0.5, t + 0.005);
+        env.gain.exponentialRampToValueAtTime(0.001, t + 2.4);
+        env.connect(musicGain);
+        for (const [mult, level] of [[1, 1], [2, 0.25], [3, 0.08]]) {
+          const osc = musicCtx.createOscillator();
+          const g = musicCtx.createGain();
+          osc.frequency.value = f * mult;
+          g.gain.value = level;
+          osc.connect(g).connect(env);
+          osc.start(t);
+          osc.stop(t + 2.5);
+        }
+      }
+      // Browsers starten geluid pas na een klik: elke klik op de pagina zet de speeldoos (opnieuw) aan.
+      document.addEventListener("click", () => musicCtx && musicCtx.resume());
 
       function tally(el, options, winner) {
         const total = options.reduce((n, o) => n + o.count, 0);

@@ -287,14 +287,7 @@ body.screen {
 }
 
 .vote-panel {
-  flex: 1.4;
-}
-
-.minimap {
   flex: 1;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
 }
 
 .panel-title {

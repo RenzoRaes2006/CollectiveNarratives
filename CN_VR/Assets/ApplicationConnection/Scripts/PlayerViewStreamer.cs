@@ -33,6 +33,9 @@ public class PlayerViewStreamer : MonoBehaviour
     // Laag van de ondertitels en de fade in de bril: die horen niet in het beeld voor het publiek.
     public const int CaptionLayer = 5; // UI
 
+    // Laag van Kevins lichaam (KevinBody): de speler ziet het niet, het publiek wel.
+    public const int BodyLayer = 8; // PlayerBody
+
     // Vast camerastandpunt voor het publiek (filmische shots in de tutorial). Null = het zicht van de speler.
     // Ligt het shot in een scene die ontladen wordt, dan wordt het vanzelf null en volgt de camera weer het hoofd.
     public Transform Shot { get; set; }
@@ -129,6 +132,7 @@ public class PlayerViewStreamer : MonoBehaviour
         _cam.targetTexture = _rt;
         _cam.fieldOfView = fieldOfView;
         _cam.cullingMask &= ~(1 << CaptionLayer);
+        _cam.cullingMask |= 1 << BodyLayer;
         _cam.enabled = false;
     }
 
