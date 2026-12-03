@@ -45,7 +45,8 @@ public static class StorySounds
             // Echte opname: Assets/GameLoop/Resources/HomeTogetherSounds/<naam>.wav (of .mp3/.ogg). Anders plaatshouder.
             clip = Resources.Load<AudioClip>("HomeTogetherSounds/" + name);
             // Geen eigen opname = geen geluid, behalve de kerstjingle (die blijft als gemaakt geluid).
-            if (clip == null && name == "jingle") clip = Make(name);
+            // Ook het magneetje (Renzo 02/12: zonder opname hoorde je niets): gemaakt geklepper tot er een magnet.wav is.
+            if (clip == null && (name == "jingle" || name == "magnet")) clip = Make(name);
             cache[name] = clip;
         }
         return clip;
@@ -343,11 +344,24 @@ public static class StorySounds
                 break;
 
             case "magnet": // magneetje valt van de koelkast
-                d = Buf(0.2f);
-                for (int i = 0; i < d.Length; i++)
+                // Klak op de vloer en een paar kleinere stuiters: metalen tik (twee tonen) plus een korte klap.
+                d = Buf(0.7f);
                 {
-                    float t = (float)i / Rate;
-                    d[i] = 0.5f * Mathf.Sin(Tau * 2500f * t) * Mathf.Exp(-t * 50f) + 0.4f * N() * Mathf.Exp(-t * 300f);
+                    float[] hitAt = { 0f, 0.16f, 0.27f, 0.34f };
+                    float[] hitAmp = { 1f, 0.55f, 0.35f, 0.2f };
+                    for (int i = 0; i < d.Length; i++)
+                    {
+                        float t = (float)i / Rate, v = 0f;
+                        for (int h = 0; h < hitAt.Length; h++)
+                        {
+                            float u = t - hitAt[h];
+                            if (u < 0f) continue;
+                            v += hitAmp[h] * (0.45f * Mathf.Sin(Tau * 1850f * u) * Mathf.Exp(-u * 28f)
+                                            + 0.3f * Mathf.Sin(Tau * 3150f * u) * Mathf.Exp(-u * 40f)
+                                            + 0.6f * N() * Mathf.Exp(-u * 180f));
+                        }
+                        d[i] = Mathf.Clamp(v, -0.95f, 0.95f);
+                    }
                 }
                 break;
 

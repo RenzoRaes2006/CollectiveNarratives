@@ -55,6 +55,9 @@ public class VRDoor : MonoBehaviour
     /// <summary>Huidige openingshoek in graden (0 = dicht).</summary>
     public float OpenAngle => currentOffset;
 
+    /// <summary>Zwaait de deur nu vanzelf (SwingTo)?</summary>
+    public bool Swinging => swinging;
+
     /// <summary>Laat de deur vanzelf naar een hoek zwaaien (bv. de achterdeur die openvliegt).</summary>
     public void SwingTo(float angle, float degreesPerSecond = 90f)
     {
