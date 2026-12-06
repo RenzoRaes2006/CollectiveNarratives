@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -71,7 +72,38 @@ public class StreetTutorial : Tutorial
     public static bool LookedAround(float minYaw, float maxYaw, float threshold = 70f) =>
         minYaw <= -threshold && maxYaw >= threshold;
 
-    void Awake() => ResetTutorial();
+    void Awake()
+    {
+        ExpandWallsAroundHouse(); // het huis binnen de loopruimte, zodat de speler naar binnen kan
+        EnlargeDoorHandles();
+        ResetTutorial();
+    }
+
+    /// <summary>
+    /// De grijpzone van de klink zat net achter het deurblad: vanaf de straat raakte de straal eerst de deur zelf
+    /// (test 06/12: deur op 2,00 m, klink op 2,08 m), dus aanwijzen en vastpakken lukte niet altijd (Renzo 06/12).
+    /// De grijpzone wordt een blokje van 25 cm rond de klink, zodat hij aan beide kanten door het deurblad steekt.
+    /// </summary>
+    void EnlargeDoorHandles()
+    {
+        if (door == null) return;
+        foreach (var h in door.GetComponentsInChildren<UnityEngine.XR.Interaction.Toolkit.Interactables.XRSimpleInteractable>(true))
+        {
+            if (!door.IsHandle(h)) continue;
+            var box = h.GetComponent<BoxCollider>();
+            if (box == null) continue;
+            Vector3 s = h.transform.lossyScale;
+            const float size = 0.25f;
+            box.size = new Vector3(
+                Mathf.Max(Mathf.Abs(box.size.x), size / Mathf.Max(0.0001f, Mathf.Abs(s.x))),
+                Mathf.Max(Mathf.Abs(box.size.y), size / Mathf.Max(0.0001f, Mathf.Abs(s.y))),
+                Mathf.Max(Mathf.Abs(box.size.z), size / Mathf.Max(0.0001f, Mathf.Abs(s.z))));
+            // Iets naar de straatkant geschoven: zo steekt de zone duidelijk voor het deurblad uit (daar staat de speler).
+            Vector3 street = Flat(transform.parent != null ? transform.parent.position - DoorCenter() : -h.transform.forward).normalized;
+            box.center = h.transform.InverseTransformPoint(h.transform.position + street * 0.06f);
+            Debug.Log($"[Tutorial] Grijpzone van de klink '{h.name}' vergroot tot {size * 100:0} cm.");
+        }
+    }
 
     public override void Begin()
     {
@@ -96,8 +128,6 @@ public class StreetTutorial : Tutorial
         if (homeArrow != null) homeArrow.SetActive(false);
         if (handle != null) handle.ResetBox();
         if (door != null) { door.SwingTo(0f, 180f); door.Locked = true; }
-        var walls = GameObject.Find("Grenzen (onzichtbaar)"); // opnieuw beginnen: de grenzen weer dicht
-        if (walls != null) foreach (var col in walls.GetComponentsInChildren<Collider>()) col.enabled = true;
         ShowGripHints(false);
         if (started) MovePlayerToStart();
     }
@@ -134,7 +164,6 @@ public class StreetTutorial : Tutorial
         ShowGripHints(true);
         yield return Say(6);
         yield return WaitFor(() => door == null || Mathf.Abs(door.OpenAngle) > doorOpenAngle);
-        OpenWallsAtDoor(); // de onzichtbare grens staat op de gevel: anders kan de speler niet naar binnen
         ShowGripHints(false);
         if (homeArrow != null) homeArrow.SetActive(false);
         yield return Say(7);
@@ -234,33 +263,117 @@ public class StreetTutorial : Tutorial
         black.color = Color.black;
     }
 
-    // Door de deur: het hoofd staat aan de andere kant van de deuropening dan de start van de straat.
     /// <summary>
-    /// De onzichtbare muren van de tutorial ("Grenzen (onzichtbaar)", TutorialSceneBuilder) staan tot aan de gevels,
-    /// dus ook voor de voordeur: de speler kon na het openen niet naar binnen (Renzo 06/12). Zodra de deur open is,
-    /// gaan de muren uit die de deuropening raken (binnen 2,5 m van het midden van de deur); de rest blijft staan.
+    /// De onzichtbare muren van de tutorial ("Grenzen (onzichtbaar)", TutorialSceneBuilder) stonden tot aan de gevels,
+    /// dus het huis lag erbuiten en de speler kon niet naar binnen (Renzo 06/12). Hier wordt alleen de loopruimte
+    /// groter: de vier muren schuiven naar buiten tot het hele huis van de deur (plus 1 m) erbinnen valt. Verder
+    /// verandert er niets: de muren blijven staan en blijven aan.
     /// </summary>
-    void OpenWallsAtDoor()
+    void ExpandWallsAroundHouse()
     {
         var walls = GameObject.Find("Grenzen (onzichtbaar)");
-        if (walls == null) return;
-        // Ook een muur die verder weg staat maar tussen de speler en het huis in ligt (straal door de deur naar binnen).
-        var cam = Camera.main;
-        Vector3 inside = -Flat(transform.parent.position - doorCenter).normalized;
-        Vector3 from = cam != null ? cam.transform.position : doorCenter - inside * 3f;
-        from.y = doorCenter.y;
-        Vector3 to = doorCenter + inside * 2f;
-        var ray = new Ray(from, (to - from).normalized);
-        float rayLength = Vector3.Distance(from, to);
-        foreach (var col in walls.GetComponentsInChildren<Collider>())
+        if (walls == null || door == null) return;
+        Transform frame = walls.transform; // de muren staan recht in de assen van deze parent
+        Bounds house = HouseBounds();
+        if (house.size == Vector3.zero) return;
+
+        // Huidige loopruimte en het huis, in de assen van de muren.
+        var colliders = walls.GetComponentsInChildren<BoxCollider>(true);
+        if (colliders.Length == 0) return;
+        bool first = true;
+        Vector2 min = Vector2.zero, max = Vector2.zero;
+        foreach (var c in colliders)
         {
-            bool nearDoor = col.bounds.SqrDistance(doorCenter) <= 2.5f * 2.5f;
-            if (!nearDoor && !col.Raycast(ray, out _, rayLength)) continue;
-            col.enabled = false;
-            Debug.Log($"[Tutorial] Onzichtbare muur '{col.name}' bij de deur uitgezet: de speler kan naar binnen.");
+            Vector3 p = frame.InverseTransformPoint(c.transform.TransformPoint(c.center));
+            Vector3 half = c.size * 0.5f;
+            Vector2 lo = new Vector2(p.x - half.x, p.z - half.z), hi = new Vector2(p.x + half.x, p.z + half.z);
+            if (first) { min = lo; max = hi; first = false; }
+            else { min = Vector2.Min(min, lo); max = Vector2.Max(max, hi); }
         }
+        // Binnenkant van de muren (de dikte telt niet mee).
+        const float thick = 0.3f;
+        min += Vector2.one * thick; max -= Vector2.one * thick;
+        foreach (var corner in Corners(house))
+        {
+            Vector3 l = frame.InverseTransformPoint(corner);
+            min = Vector2.Min(min, new Vector2(l.x - 1f, l.z - 1f));
+            max = Vector2.Max(max, new Vector2(l.x + 1f, l.z + 1f));
+        }
+
+        float width = max.x - min.x + 2f * thick, length = max.y - min.y + 2f * thick;
+        float midX = (min.x + max.x) / 2f, midZ = (min.y + max.y) / 2f;
+        foreach (var c in colliders)
+        {
+            var t = c.transform;
+            float y = t.localPosition.y;
+            if (t.name.EndsWith("Achter")) { t.localPosition = new Vector3(midX, y, min.y - thick / 2f); c.size = new Vector3(width, c.size.y, thick); }
+            else if (t.name.EndsWith("Voor")) { t.localPosition = new Vector3(midX, y, max.y + thick / 2f); c.size = new Vector3(width, c.size.y, thick); }
+            else if (t.name.EndsWith("Links")) { t.localPosition = new Vector3(min.x - thick / 2f, y, midZ); c.size = new Vector3(thick, c.size.y, length); }
+            else if (t.name.EndsWith("Rechts")) { t.localPosition = new Vector3(max.x + thick / 2f, y, midZ); c.size = new Vector3(thick, c.size.y, length); }
+            else if (t.name == "Vloer")
+            {
+                // De vloer onder de hele (grotere) loopruimte, op dezelfde hoogte (gelijk met de vloer van het huis).
+                t.localPosition = new Vector3(midX, y, midZ);
+                c.size = new Vector3(width, c.size.y, length);
+                c.center = new Vector3(0f, c.center.y, 0f);
+                continue;
+            }
+            c.center = Vector3.zero;
+        }
+
+        // De collision van de stad (één grote mesh, "city_part_collider") heeft op de plek van het huis nog een
+        // onzichtbare vorm: daar liep de speler tegenaan (test 06/12, 2,7 m voor de deur). In de tutorial staat alles
+        // binnen de muren op de eigen vloer en het huis, dus die stads-collision mag hier uit. Alleen in deze scene.
+        foreach (var col in FindObjectsByType<MeshCollider>(FindObjectsSortMode.None))
+        {
+            if (col.gameObject.scene != gameObject.scene || !col.enabled || col.name != "city_part_collider") continue;
+            col.enabled = false;
+            Debug.Log("[Tutorial] Stads-collision 'city_part_collider' uit in de tutorial (onzichtbare muur bij het huis).");
+        }
+
+        Physics.SyncTransforms();
+        Debug.Log($"[Tutorial] Loopruimte vergroot tot {width:0.0} x {length:0.0} m, zodat het huis erbinnen valt.");
     }
 
+    [Tooltip("Het huis van Kevin in de tutorial: de loopruimte wordt zo groot dat dit hele huis erbinnen valt.")]
+    public string houseName = "House2";
+
+    // Het huis van Kevin: het object houseName uit de scene (House2, Renzo 06/12). Niet gevonden: de grootste parent
+    // van de deur die nog een huis is (hooguit 30 m breed), niet de hele stad.
+    Bounds HouseBounds()
+    {
+        var house = string.IsNullOrEmpty(houseName) ? null : GameObject.Find(houseName);
+        if (house != null)
+        {
+            var parts = house.GetComponentsInChildren<Renderer>();
+            if (parts.Length > 0)
+            {
+                Bounds hb = parts[0].bounds;
+                foreach (var r in parts) hb.Encapsulate(r.bounds);
+                Debug.Log($"[Tutorial] Huis '{house.name}': midden {hb.center}, grootte {hb.size}.");
+                return hb;
+            }
+        }
+        Bounds best = default;
+        for (var t = door.transform; t != null; t = t.parent)
+        {
+            var renderers = t.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) continue;
+            Bounds b = renderers[0].bounds;
+            foreach (var r in renderers) b.Encapsulate(r.bounds);
+            if (b.size.x > 30f || b.size.z > 30f) break;
+            best = b;
+        }
+        return best;
+    }
+
+    static IEnumerable<Vector3> Corners(Bounds b)
+    {
+        for (int i = 0; i < 4; i++)
+            yield return new Vector3((i & 1) == 0 ? b.min.x : b.max.x, b.center.y, (i & 2) == 0 ? b.min.z : b.max.z);
+    }
+
+    // Door de deur: het hoofd staat aan de andere kant van de deuropening dan de start van de straat.
     bool WentThrough()
     {
         var cam = Camera.main;
