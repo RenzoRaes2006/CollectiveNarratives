@@ -21,6 +21,9 @@ public interface ISessionEvents
     // Naar de grote schermen: het nieuwste beeld van de speler (JPEG).
     Task Frame(string code, byte[] jpeg);
 
+    // Naar de grote schermen: een blokje geluid van de speler (PCM 16-bit mono, little-endian) en de samplerate.
+    Task Audio(string code, byte[] pcm, int rate);
+
     // Naar de grote schermen: een moment in de tutorial (bv. "house"); het scherm vertelt dan zijn eigen stukje verhaal.
     Task Cue(string code, string cue);
 }
@@ -463,6 +466,20 @@ public sealed class Session
         }
         // Pas antwoorden als het beeld vertrokken is: een traag scherm remt zo de game af in plaats van alles op te stapelen.
         await _events.Frame(Code, jpeg);
+        return true;
+    }
+
+    // ---------- Geluid van de speler ----------
+
+    // De game stuurt het geluid in blokjes (± 5 per seconde); elk blokje gaat meteen door naar de grote schermen.
+    // Geen tempolimiet zoals bij de beelden: elk blokje is nodig, anders hapert het geluid. false: sessie afgelopen.
+    public async Task<bool> SetAudio(byte[] pcm, int rate)
+    {
+        lock (_lock)
+        {
+            if (_phase == SessionPhase.Ended) return false;
+        }
+        await _events.Audio(Code, pcm, rate);
         return true;
     }
 

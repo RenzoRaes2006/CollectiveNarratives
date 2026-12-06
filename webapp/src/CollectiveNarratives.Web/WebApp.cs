@@ -11,6 +11,7 @@ public static class WebApp
 {
     // Een beeld van 1280×720 in JPEG is ongeveer 80–150 KB.
     public const int MaxFrameBytes = 300 * 1024;
+    public const int MaxAudioBytes = 64 * 1024; // ruim 1 s mono 16-bit op 24 kHz
 
     // configure: voor de tests (bv. een nep-klok of andere instellingen).
     public static WebApplication Create(WebApplicationOptions options, Action<WebApplicationBuilder>? configure = null)
@@ -133,6 +134,23 @@ public static class WebApp
             if (jpeg.Length < 3 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 || jpeg[2] != 0xFF) return Results.BadRequest(); // geen JPEG
             long? seq = long.TryParse(request.Headers["X-Frame-Seq"].ToString(), out var n) ? n : null; // optioneel (oude builds, /host)
             return await session.SetFrame(jpeg, seq) ? Results.NoContent() : Results.StatusCode(429);
+        });
+
+        // Geluid van de speler: de game POST een paar keer per seconde een blokje PCM (16-bit mono, little-endian) met
+        // zijn gameToken; de server duwt het via de hub door naar de grote schermen, die het meteen afspelen.
+        app.MapPost("/api/sessions/{code}/audio", async (string code, HttpRequest request, SessionStore store) =>
+        {
+            if (!store.TryGet(code, out var session)) return Results.NotFound();
+            if (!session.IsGameToken(request.Headers["X-Game-Token"].ToString())) return Results.Unauthorized();
+            if (request.ContentLength is not { } length || length <= 0) return Results.StatusCode(411);
+            if (length > MaxAudioBytes) return Results.StatusCode(413);
+            if (length % 2 != 0) return Results.BadRequest(); // 16-bit samples
+            if (!int.TryParse(request.Headers["X-Audio-Rate"].ToString(), out var rate) || rate < 8000 || rate > 48000)
+                return Results.BadRequest();
+
+            var pcm = new byte[length];
+            await request.Body.ReadExactlyAsync(pcm);
+            return await session.SetAudio(pcm, rate) ? Results.NoContent() : Results.StatusCode(429);
         });
 
         // Ingebouwde keuzes, voor de hostpagina (nep-game).

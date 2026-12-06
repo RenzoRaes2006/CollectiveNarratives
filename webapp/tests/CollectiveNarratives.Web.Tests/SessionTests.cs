@@ -239,6 +239,20 @@ public class SessionTests
     }
 
     [Fact]
+    public async Task Audio_goes_to_the_screens_until_the_session_ends()
+    {
+        var s = await Make.PairedSession(_time, _events);
+        byte[] a = [1, 0], b = [2, 0];
+
+        Assert.True(await s.SetAudio(a, 16000));
+        Assert.True(await s.SetAudio(b, 16000)); // geen tempolimiet: elk blokje telt
+        Assert.Equal([(a, 16000), (b, 16000)], _events.AudioBlocks);
+
+        await s.End();
+        Assert.False(await s.SetAudio(a, 16000));
+    }
+
+    [Fact]
     public async Task Frames_are_throttled_and_pushed_to_the_screens()
     {
         var s = await Make.PairedSession(_time, _events);

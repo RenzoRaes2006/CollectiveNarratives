@@ -264,5 +264,52 @@ public class HubTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _server.Http.SendAsync(FramePost(other, session.GameToken, FakeJpeg))).StatusCode);
     }
 
+    // ---------- Geluid van de speler ----------
+
+    static HttpRequestMessage AudioPost(string code, string? token, byte[] body, string rate = "16000")
+    {
+        var msg = new HttpRequestMessage(HttpMethod.Post, $"/api/sessions/{code}/audio") { Content = new ByteArrayContent(body) };
+        msg.Content.Headers.ContentType = new("application/octet-stream");
+        if (token is not null) msg.Headers.Add("X-Game-Token", token);
+        msg.Headers.Add("X-Audio-Rate", rate);
+        return msg;
+    }
+
+    [Fact]
+    public async Task Game_audio_reaches_the_big_screen()
+    {
+        await using var game = await _server.Connect(TestServer.GameKey);
+        var session = await game.InvokeAsync<CreateSessionResult>("CreateSession");
+        await using var screen = await _server.Connect();
+        var audio = new TaskCompletionSource<(byte[], int)>();
+        screen.On<byte[], int>("Audio", (pcm, rate) => audio.TrySetResult((pcm, rate)));
+        await screen.InvokeAsync<JoinResult>("JoinAsScreen", session.Code);
+
+        byte[] pcm = [1, 0, 2, 0, 0xFF, 0x7F];
+        var posted = await _server.Http.SendAsync(AudioPost(session.Code, session.GameToken, pcm));
+
+        Assert.Equal(HttpStatusCode.NoContent, posted.StatusCode);
+        var (got, rate) = await audio.Task.Within();
+        Assert.Equal(pcm, got);
+        Assert.Equal(16000, rate);
+    }
+
+    [Fact]
+    public async Task Only_the_game_can_send_audio_and_only_valid_pcm()
+    {
+        await using var game = await _server.Connect(TestServer.GameKey);
+        var session = await game.InvokeAsync<CreateSessionResult>("CreateSession");
+        byte[] pcm = [1, 0, 2, 0];
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _server.Http.SendAsync(AudioPost(session.Code, null, pcm))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _server.Http.SendAsync(AudioPost(session.Code, "verkeerd", pcm))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _server.Http.SendAsync(AudioPost(session.Code, session.GameToken, [1, 2, 3]))).StatusCode); // oneven
+        Assert.Equal(HttpStatusCode.BadRequest, (await _server.Http.SendAsync(AudioPost(session.Code, session.GameToken, pcm, "1000"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _server.Http.SendAsync(AudioPost(session.Code, session.GameToken, pcm, "geen"))).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await _server.Http.SendAsync(AudioPost(session.Code, session.GameToken, new byte[WebApp.MaxAudioBytes + 2]))).StatusCode);
+        string other = session.Code == "999999" ? "999998" : "999999";
+        Assert.Equal(HttpStatusCode.NotFound, (await _server.Http.SendAsync(AudioPost(other, session.GameToken, pcm))).StatusCode);
+    }
+
     sealed record StatusBody(string Status);
 }

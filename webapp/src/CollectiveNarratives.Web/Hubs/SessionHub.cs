@@ -30,6 +30,9 @@ public sealed class HubSessionEvents(IHubContext<SessionHub> hub) : ISessionEven
     public Task Frame(string code, byte[] jpeg) =>
         hub.Clients.Group(HubGroups.Screens(code)).SendAsync("Frame", jpeg);
 
+    public Task Audio(string code, byte[] pcm, int rate) =>
+        hub.Clients.Group(HubGroups.Screens(code)).SendAsync("Audio", pcm, rate);
+
     public Task Cue(string code, string cue) =>
         hub.Clients.Group(HubGroups.Screens(code)).SendAsync("Cue", cue);
 }

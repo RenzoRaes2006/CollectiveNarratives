@@ -52,6 +52,14 @@ public sealed class RecordingEvents : ISessionEvents
         return Task.CompletedTask;
     }
 
+    public List<(byte[] Pcm, int Rate)> AudioBlocks { get; } = [];
+
+    public Task Audio(string code, byte[] pcm, int rate)
+    {
+        AudioBlocks.Add((pcm, rate));
+        return Task.CompletedTask;
+    }
+
     public List<string> Cues { get; } = [];
 
     public Task Cue(string code, string cue)

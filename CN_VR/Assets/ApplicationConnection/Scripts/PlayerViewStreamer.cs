@@ -54,6 +54,12 @@ public class PlayerViewStreamer : MonoBehaviour
     void Awake()
     {
         if (sessionClient == null) sessionClient = FindFirstObjectByType<SessionClient>();
+        // Het geluid gaat mee met het beeld (alleen in de echte game). Via code, zodat de scenes niet veranderen.
+        if (GetComponent<GameAudioStreamer>() == null)
+        {
+            var audio = gameObject.AddComponent<GameAudioStreamer>();
+            audio.sessionClient = sessionClient;
+        }
     }
 
     void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;

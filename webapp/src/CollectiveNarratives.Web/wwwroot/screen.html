@@ -198,7 +198,7 @@
         keepAwake();
 
         hub = startHub({
-          on: { State: render, Frame: showFrame, Cue: onCue, SessionEnded: onEnded, SessionMoved: (e) => location.replace(`/screen/${e.code}`) },
+          on: { State: render, Frame: showFrame, Audio: playGameAudio, Cue: onCue, SessionEnded: onEnded, SessionMoved: (e) => location.replace(`/screen/${e.code}`) },
           onStatus: (online) => {
             setStatus($("status"), online, "Connected", "Connection lost, retrying...");
             if (online) hubOnline = true;
@@ -242,6 +242,7 @@
           finished = true;
           hub.stop();
           stopNarration(); // game gestopt: verteller en speeldoos zwijgen meteen
+        stopGameAudio();
           $("status").hidden = true;
           if (!(state && state.ending)) showProblem("The game stopped", "Waiting for the game to start again...");
           if (screenKey) followNextSession(code, "screen", "screenKey=" + encodeURIComponent(screenKey), 30);
@@ -356,6 +357,62 @@
         else updateMainView();
       }
 
+      // ---------- Geluid van de speler ----------
+      // In de echte game stuurt de bril wat Kevin hoort, in blokjes PCM (16-bit mono, ± 5 per seconde). Elk blokje
+      // wordt achter het vorige ingepland, met een kleine buffer tegen haperingen. Loopt de buffer te ver op (netwerk
+      // hikte), dan beginnen we opnieuw dicht bij nu, zodat geluid en beeld gelijk blijven.
+      const AUDIO_LEAD = 0.25; // s buffer
+      const AUDIO_MAX_LAG = 1.0; // s: meer achterstand = opnieuw beginnen
+      let gameCtx = null;
+      let gameGain = null;
+      let gameAudioAt = 0;
+
+      function gameAudioLevel() {
+        return soundOn ? 1 : 0;
+      }
+
+      function playGameAudio(pcmBase64, rate) {
+        if (finished) return;
+        if (!gameCtx) {
+          try {
+            gameCtx = new AudioContext();
+          } catch {
+            return;
+          }
+          gameGain = gameCtx.createGain();
+          gameGain.gain.value = gameAudioLevel();
+          gameGain.connect(gameCtx.destination);
+        }
+        if (gameCtx.state === "suspended") gameCtx.resume().catch(() => {});
+        const bytes = Uint8Array.from(atob(pcmBase64), (c) => c.charCodeAt(0));
+        const samples = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+        if (!samples.length) return;
+        const buffer = gameCtx.createBuffer(1, samples.length, rate);
+        const out = buffer.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) out[i] = samples[i] / 32768;
+        const now = gameCtx.currentTime;
+        if (gameAudioAt < now + 0.02 || gameAudioAt > now + AUDIO_LEAD + AUDIO_MAX_LAG) gameAudioAt = now + AUDIO_LEAD;
+        const src = gameCtx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(gameGain);
+        src.start(gameAudioAt);
+        gameAudioAt += buffer.duration;
+      }
+
+      function setGameAudioLevel() {
+        if (gameGain) gameGain.gain.setTargetAtTime(gameAudioLevel(), gameCtx.currentTime, 0.05);
+      }
+
+      function stopGameAudio() {
+        if (!gameCtx) return;
+        gameCtx.close().catch(() => {});
+        gameCtx = null;
+        gameGain = null;
+      }
+
+      // Browsers spelen pas geluid na een klik op de pagina: elke klik wekt het geluid (weer) op.
+      document.addEventListener("pointerdown", () => gameCtx && gameCtx.state === "suspended" && gameCtx.resume().catch(() => {}));
+
       // ---------- Verteller voor het publiek ----------
       // De game stuurt een cue per moment in de tutorial; het scherm vertelt dan zijn eigen tekst (andere zinnen dan
       // in de bril: hier legt de verteller uit dat het publiek beslist). Zinnen komen in een wachtrij, nooit door elkaar.
@@ -433,6 +490,7 @@
         soundOn = !soundOn;
         voice.muted = !soundOn;
         setMusicLevel();
+        setGameAudioLevel();
         try {
           localStorage.setItem("cn-screen-sound", soundOn ? "on" : "off");
         } catch {}

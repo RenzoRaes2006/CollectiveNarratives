@@ -96,6 +96,8 @@ public class StreetTutorial : Tutorial
         if (homeArrow != null) homeArrow.SetActive(false);
         if (handle != null) handle.ResetBox();
         if (door != null) { door.SwingTo(0f, 180f); door.Locked = true; }
+        var walls = GameObject.Find("Grenzen (onzichtbaar)"); // opnieuw beginnen: de grenzen weer dicht
+        if (walls != null) foreach (var col in walls.GetComponentsInChildren<Collider>()) col.enabled = true;
         ShowGripHints(false);
         if (started) MovePlayerToStart();
     }
@@ -132,6 +134,7 @@ public class StreetTutorial : Tutorial
         ShowGripHints(true);
         yield return Say(6);
         yield return WaitFor(() => door == null || Mathf.Abs(door.OpenAngle) > doorOpenAngle);
+        OpenWallsAtDoor(); // de onzichtbare grens staat op de gevel: anders kan de speler niet naar binnen
         ShowGripHints(false);
         if (homeArrow != null) homeArrow.SetActive(false);
         yield return Say(7);
@@ -232,6 +235,32 @@ public class StreetTutorial : Tutorial
     }
 
     // Door de deur: het hoofd staat aan de andere kant van de deuropening dan de start van de straat.
+    /// <summary>
+    /// De onzichtbare muren van de tutorial ("Grenzen (onzichtbaar)", TutorialSceneBuilder) staan tot aan de gevels,
+    /// dus ook voor de voordeur: de speler kon na het openen niet naar binnen (Renzo 06/12). Zodra de deur open is,
+    /// gaan de muren uit die de deuropening raken (binnen 2,5 m van het midden van de deur); de rest blijft staan.
+    /// </summary>
+    void OpenWallsAtDoor()
+    {
+        var walls = GameObject.Find("Grenzen (onzichtbaar)");
+        if (walls == null) return;
+        // Ook een muur die verder weg staat maar tussen de speler en het huis in ligt (straal door de deur naar binnen).
+        var cam = Camera.main;
+        Vector3 inside = -Flat(transform.parent.position - doorCenter).normalized;
+        Vector3 from = cam != null ? cam.transform.position : doorCenter - inside * 3f;
+        from.y = doorCenter.y;
+        Vector3 to = doorCenter + inside * 2f;
+        var ray = new Ray(from, (to - from).normalized);
+        float rayLength = Vector3.Distance(from, to);
+        foreach (var col in walls.GetComponentsInChildren<Collider>())
+        {
+            bool nearDoor = col.bounds.SqrDistance(doorCenter) <= 2.5f * 2.5f;
+            if (!nearDoor && !col.Raycast(ray, out _, rayLength)) continue;
+            col.enabled = false;
+            Debug.Log($"[Tutorial] Onzichtbare muur '{col.name}' bij de deur uitgezet: de speler kan naar binnen.");
+        }
+    }
+
     bool WentThrough()
     {
         var cam = Camera.main;
