@@ -298,7 +298,11 @@ public class HomeTogetherGame : MonoBehaviour
     Vector3 doorInside, doorOutside, doorOut;
     GameObject rob, dog, phone, note, flashlight, fuseBox, closet, parcel;
     Animator robAnim, dogAnim;
-    XRSimpleInteractable phoneTouch, leverTouch;
+    XRSimpleInteractable leverTouch;
+    XRGrabInteractable receiverGrab; // de hoorn: echt vastpakken en aan je oor houden = opnemen
+    Transform receiver, receiverHomeParent;
+    Vector3 receiverHomePos;
+    Quaternion receiverHomeRot;
     XRGrabInteractable noteGrab, flashGrab;
     Light phoneLight, noteGlow, flashBeam, marleyLight, cellarStrip, closetLight, robTorch;
     readonly List<Light> houseLights = new List<Light>();
@@ -898,6 +902,32 @@ public class HomeTogetherGame : MonoBehaviour
         }
     }
 
+    [Header("Telefoon")]
+    [Tooltip("Zo dicht (meter, hoorn tot hoofd) moet Kevin de hoorn bij zijn oor houden om op te nemen.")]
+    public float receiverEarDistance = 0.35f;
+    [Tooltip("Zo lang (seconden) moet de hoorn aan zijn oor zijn voor het gesprek begint.")]
+    public float receiverEarSeconds = 0.3f;
+
+    [Header("Ondertitels (tijden in seconden van de opname)")]
+    public CallSubtitles.Line[] marleyCallSubtitles =
+    {
+        new CallSubtitles.Line(0.0f, 1.45f, "<b>Marley:</b> Oh hello Kevin."),
+        new CallSubtitles.Line(1.45f, 3.7f, "<b>Marley:</b> I am glad you picked up the phone."),
+        new CallSubtitles.Line(3.7f, 6.3f, "<b>Marley:</b> I saw a van stopping next to your house."),
+        new CallSubtitles.Line(6.3f, 9.8f, "<b>Marley:</b> If something happens, you know you can come to me."),
+    };
+    public CallSubtitles.Line[] voicemailSubtitles =
+    {
+        new CallSubtitles.Line(0.5f, 2.6f, "<b>Marley:</b> I saw a van stopping next to your house."),
+        new CallSubtitles.Line(2.6f, 8.4f, "<b>Marley:</b> If something happens, you know you can come to me."),
+    };
+    public CallSubtitles.Line[] marleyDoorSubtitles =
+    {
+        new CallSubtitles.Line(0f, 4f, "<b>Marley:</b> Hold on a minute darling, I'm almost there!"),
+    };
+    [Tooltip("Hint als Kevin de hoorn vasthoudt maar niet aan zijn oor brengt.")]
+    public string receiverEarHint = "Hold the receiver to your ear";
+
     void SetupPhone()
     {
         phone = Named(Names.phone, P.phone) ?? FindPhone();
@@ -905,10 +935,111 @@ public class HomeTogetherGame : MonoBehaviour
         {
             phone = Story.Block("Telefoon (story)", PrimitiveType.Cube, P.phone, new Vector3(0.18f, 0.26f, 0.09f), new Color(0.2f, 0.05f, 0.05f), transform);
             Story.Block("Hoorn", PrimitiveType.Capsule, P.phone + Vector3.up * 0.05f + Story.FlatDir(P.phone, P.start, Vector3.forward) * 0.06f,
-                new Vector3(0.05f, 0.11f, 0.05f), new Color(0.1f, 0.1f, 0.1f), phone.transform, false);
+                new Vector3(0.05f, 0.11f, 0.05f), new Color(0.1f, 0.1f, 0.1f), phone.transform, true);
         }
-        phoneTouch = Story.AddInteractable<XRSimpleInteractable>(phone);
+        SetupReceiver();
         phoneLight = Story.MakeLight("Rood lampje telefoon", P.phone + Story.FlatDir(P.phone, P.start, Vector3.zero) * 0.15f, LightType.Point, Color.red, 0f, 1.5f, transform);
+    }
+
+    /// <summary>
+    /// De hoorn wordt een echt grijpbaar voorwerp (XRGrabInteractable). Opnemen = de hoorn vastpakken (grip) en aan je
+    /// oor houden; één keer op een knop drukken is niet meer genoeg. Loslaten = de hoorn gaat terug op de haak.
+    /// Heeft de telefoon al een XRGrabInteractable (in de scene gezet), dan wordt die gebruikt.
+    /// </summary>
+    void SetupReceiver()
+    {
+        // Oud: een XRSimpleInteractable op de hele telefoon (1 klik = opnemen). Die zou de grip opvangen: weg ermee.
+        foreach (var simple in phone.GetComponentsInChildren<XRSimpleInteractable>(true)) Destroy(simple);
+
+        receiverGrab = phone.GetComponentInChildren<XRGrabInteractable>(true);
+        receiver = receiverGrab != null ? receiverGrab.transform : FindReceiver(phone);
+        if (receiverGrab == null)
+        {
+            Story.EnsureCollider(receiver.gameObject, 0.04f);
+            receiverGrab = receiver.gameObject.AddComponent<XRGrabInteractable>(); // zet zelf een Rigidbody erbij
+        }
+        var body = receiver.GetComponent<Rigidbody>();
+        if (body == null) body = receiver.gameObject.AddComponent<Rigidbody>();
+        body.isKinematic = true; // ligt op de haak en valt niet: loslaten = terug op de haak
+        body.useGravity = false;
+        receiverGrab.throwOnDetach = false;
+        receiverGrab.useDynamicAttach = true; // vastpakken waar je hand is
+        receiverGrab.retainTransformParent = true;
+
+        receiverHomeParent = receiver.parent;
+        receiverHomePos = receiver.localPosition;
+        receiverHomeRot = receiver.localRotation;
+        receiverGrab.selectExited.AddListener(_ => { if (isActiveAndEnabled) StartCoroutine(HangUpReceiver()); });
+        receiverGrab.enabled = false; // pas vastpakken als de telefoon rinkelt
+        Debug.Log($"[Home Together] Telefoon: hoorn = '{receiver.name}' (vastpakken en aan je oor houden om op te nemen).");
+    }
+
+    /// <summary>De hoorn in het telefoonmodel: een kind met receiver/handset/hoorn in de naam, anders de hele telefoon.</summary>
+    static Transform FindReceiver(GameObject phoneObj)
+    {
+        foreach (var t in phoneObj.GetComponentsInChildren<Transform>(true))
+        {
+            if (t == phoneObj.transform) continue;
+            string n = t.name.ToLowerInvariant();
+            if ((n.Contains("receiver") || n.Contains("handset") || n.Contains("hoorn")) && t.GetComponentInChildren<Renderer>() != null) return t;
+        }
+        return phoneObj.transform;
+    }
+
+    /// <summary>Losgelaten: de hoorn glijdt terug op de haak.</summary>
+    IEnumerator HangUpReceiver()
+    {
+        yield return null; // XRI zet eerst zijn eigen rigidbody-stand terug
+        if (receiverGrab == null || receiverGrab.isSelected) yield break;
+        var body = receiver.GetComponent<Rigidbody>();
+        if (body != null) { body.isKinematic = true; body.useGravity = false; }
+        if (receiver.parent != receiverHomeParent) receiver.SetParent(receiverHomeParent, true);
+        Vector3 p0 = receiver.localPosition;
+        Quaternion r0 = receiver.localRotation;
+        for (float t = 0f; t < 1f; t += Time.deltaTime / 0.35f)
+        {
+            if (receiverGrab.isSelected) yield break; // opnieuw vastgepakt
+            receiver.localPosition = Vector3.Lerp(p0, receiverHomePos, t);
+            receiver.localRotation = Quaternion.Slerp(r0, receiverHomeRot, t);
+            yield return null;
+        }
+        receiver.localPosition = receiverHomePos;
+        receiver.localRotation = receiverHomeRot;
+    }
+
+    /// <summary>Na het gesprek: de hoorn op slot zodra Kevin hem loslaat (niet uit zijn hand trekken).</summary>
+    IEnumerator LockReceiverWhenHungUp(float notBefore)
+    {
+        while (receiverGrab != null && (Time.time < notBefore || receiverGrab.isSelected)) yield return null;
+        if (receiverGrab != null) receiverGrab.enabled = false;
+    }
+
+    float receiverEarSince = -1f, receiverHeldSince = -1f;
+    bool receiverHintShown;
+
+    /// <summary>
+    /// Opgenomen = de hoorn is vastgepakt én aan Kevins oor (dicht bij zijn hoofd). Met de testbesturing zonder bril
+    /// (E = vastpakken) hangt de hoorn vast voor de camera; daar telt vastpakken als opnemen.
+    /// </summary>
+    bool ReceiverAtEar()
+    {
+        if (receiverGrab == null || !receiverGrab.enabled || !receiverGrab.isSelected)
+        {
+            receiverEarSince = receiverHeldSince = -1f;
+            return false;
+        }
+        if (receiverHeldSince < 0f) receiverHeldSince = Time.time;
+        if (DesktopTestRig.Active) return true;
+        bool atEar = Vector3.Distance(Story.Center(receiver.gameObject), head.position) < receiverEarDistance;
+        if (!atEar)
+        {
+            receiverEarSince = -1f;
+            // Houdt hij de hoorn al even vast zonder hem aan zijn oor te brengen: een korte hint.
+            if (!receiverHintShown && Time.time - receiverHeldSince > 2.5f) { receiverHintShown = true; CallSubtitles.Hint(receiverEarHint, 3f); }
+            return false;
+        }
+        if (receiverEarSince < 0f) receiverEarSince = Time.time;
+        return Time.time - receiverEarSince >= receiverEarSeconds;
     }
 
     void SetupFlashlight()
@@ -1148,7 +1279,8 @@ public class HomeTogetherGame : MonoBehaviour
         while (!condition() && Time.time < end && !Skip()) yield return null;
     }
 
-    bool PhonePicked() => (phoneTouch != null && phoneTouch.isSelected) || Dwell("phone", Near(P.phone, 0.9f) && Looking(P.phone, 30f), 1f);
+    // Opnemen = de hoorn vastpakken en aan je oor houden (niet meer: één klik, of even naar de telefoon kijken).
+    bool PhonePicked() => ReceiverAtEar();
     bool FlashTaken() => (flashGrab != null && flashGrab.isSelected) || Dwell("flash", flashlight != null && Near(flashlight.transform.position, 0.8f) && Looking(flashlight.transform.position, 30f), 1.2f);
     bool LeverPulled() => (leverTouch != null && leverTouch.isSelected) || Dwell("lever", NearFuseBox(1.0f) && Looking(knob != null ? knob.position : P.fuseBox, 35f), 0.8f);
 
@@ -1662,25 +1794,39 @@ public class HomeTogetherGame : MonoBehaviour
         }
         else
         {
-            // Opnemen (of gelijkspel: blijft rinkelen, Kevin beslist). Neemt hij na 25 s bij de telefoon niet op: laten rinkelen.
+            // Opnemen (of gelijkspel: blijft rinkelen, Kevin beslist). Opnemen = de hoorn vastpakken en aan je oor houden.
+            // Neemt hij na 25 s bij de telefoon niet op (en houdt hij de hoorn niet vast): laten rinkelen.
             float atPhoneSince = -1f;
             bool picked = false;
+            receiverHintShown = false;
+            if (receiverGrab != null) receiverGrab.enabled = true;
             while (!Skip())
             {
                 if (PhonePicked()) { picked = true; break; }
                 if (Near(P.phone, 1.5f)) { if (atPhoneSince < 0f) atPhoneSince = Time.time; }
-                if (vote.winner == "" && atPhoneSince > 0f && Time.time - atPhoneSince > 25f) break;
+                bool holding = receiverGrab != null && receiverGrab.isSelected;
+                if (vote.winner == "" && !holding && atPhoneSince > 0f && Time.time - atPhoneSince > 25f) break;
                 yield return null;
             }
             if (vote.winner == "") KevinDecides(vote, picked || vote.winner == "opnemen" ? "opnemen" : "rinkelen");
             StopRinging();
             // Kevin nam niet op (gelijkspel): het antwoordapparaat speelt Marleys bericht, als die opname er is.
             if (!picked && Resources.Load<AudioClip>("HomeTogetherSounds/voicemail") != null)
-                StorySounds.Play("voicemail", P.phone, 0.9f);
+            {
+                var machine = StorySounds.Play("voicemail", P.phone, 0.9f);
+                CallSubtitles.Play(machine, voicemailSubtitles);
+            }
             if (vote.winner == "opnemen" || picked)
             {
-                // Marley aan de lijn, dicht bij zijn linkeroor. Achter hem flitst Marleys licht aan en uit.
-                StorySounds.Play("marley", head.position - head.right * 0.15f, 1f, false, head);
+                // Marley aan de lijn, uit de hoorn in zijn hand (zonder hoorn: dicht bij zijn linkeroor).
+                // Achter hem flitst Marleys licht aan en uit. Ondertitels lopen mee met de opname.
+                AudioSource call = picked && receiver != null
+                    ? StorySounds.Play("marley", Story.Center(receiver.gameObject), 1f, false, receiver)
+                    : StorySounds.Play("marley", head.position - head.right * 0.15f, 1f, false, head);
+                if (call != null) { call.minDistance = 0.6f; call.maxDistance = 6f; }
+                CallSubtitles.Play(call, marleyCallSubtitles);
+                var callClip = StorySounds.Get("marley");
+                StartCoroutine(LockReceiverWhenHungUp(Time.time + (callClip != null ? callClip.length : 3f)));
                 marleyKnows = true;
                 // Het licht flitst bij "I'll turn my light on", aan het einde van de zin.
                 var marleyClip = StorySounds.Get("marley");
@@ -1698,7 +1844,11 @@ public class HomeTogetherGame : MonoBehaviour
                 }
                 marleyLight.intensity = 25f; // blijft aan
             }
-            else burglarsFast = true;
+            else
+            {
+                burglarsFast = true;
+                StartCoroutine(LockReceiverWhenHungUp(0f));
+            }
         }
         choices.Add("telefoon=" + vote.winner);
     }
@@ -2902,29 +3052,32 @@ public class HomeTogetherGame : MonoBehaviour
 
     void SetupMarleyDoor()
     {
-        var house = Named(Names.marleyHouse, P.note);
-        AddMarleyHouseCollider(house);
-        if (!string.IsNullOrWhiteSpace(marleyDoorName)) marleyDoor = FindByPath(marleyDoorName, P.marley);
-        if (marleyDoor == null && house != null)
+        // Eerst de deurbel: die hangt naast Marleys voordeur, dus huis en deur zoeken we vanaf de bel.
+        // (07/12: Viktor verving het oude huis 'small_house_1 (2)' door 'House2' met een nieuwe deur en deurbel.)
+        var sceneBell = FindByPath(marleyBellName, P.marley);
+        var house = Named(Names.marleyHouse, sceneBell != null ? Story.Center(sceneBell) : P.marley);
+        if (house == null && sceneBell != null)
         {
-            float best = float.MaxValue;
-            foreach (var t in house.GetComponentsInChildren<Transform>(true))
-            {
-                if (t == house.transform || t.name.IndexOf("door", StringComparison.OrdinalIgnoreCase) < 0 || t.GetComponentInChildren<Renderer>() == null) continue;
-                float d = Story.FlatDist(Story.Center(t.gameObject), P.tree);
-                if (d < best) { best = d; marleyDoor = t.gameObject; }
-            }
+            var root = FindHouseRoot(sceneBell);
+            if (root != null) house = root.gameObject;
         }
+        if (house == null) Debug.LogWarning($"[Home Together] Marleys huis '{Names.marleyHouse}' niet gevonden (en geen huis rond de deurbel).");
+        AddMarleyHouseCollider(house);
+        if (!string.IsNullOrWhiteSpace(marleyDoorName)) marleyDoor = FindByPath(marleyDoorName, sceneBell != null ? Story.Center(sceneBell) : P.marley);
+        if (marleyDoor == null) marleyDoor = FindMarleyDoorLeaf(sceneBell != null ? Story.Center(sceneBell) : P.marley, house);
+
         // Deurbel: het object 'doorbell' uit de scene. Indrukken = de dialoog begint.
-        var sceneBell = FindByPath(marleyBellName, MarleyDoorPos);
         if (sceneBell != null)
         {
             bellPos = Story.Center(sceneBell);
             bellLight = Story.MakeLight("Lampje deurbel", bellPos + MarleyDoorOut * 0.15f, LightType.Point, new Color(1f, 0.8f, 0.4f), 0f, 1.2f, transform);
+            Story.EnsureCollider(sceneBell, 0.08f); // zonder collider kan je hand de bel niet raken
             marleyTouch = Story.AddInteractable<XRSimpleInteractable>(sceneBell);
             marleyTouch.selectEntered.AddListener(_ => marleyTouched = true);
             marleyTouch.enabled = false;
-            Debug.Log($"[Home Together] Deurbel Marley: '{sceneBell.name}' op {bellPos}");
+            float fromMarker = Story.FlatDist(bellPos, P.marley);
+            Debug.Log($"[Home Together] Deurbel Marley: '{sceneBell.name}' op {bellPos} ({fromMarker:0.0} m van Story_Marley), huis '{(house != null ? house.name : "-")}', deur '{(marleyDoor != null ? marleyDoor.name : "-")}'.");
+            if (fromMarker > 6f) Debug.LogWarning("[Home Together] De deurbel hangt ver van de marker Story_Marley: zet de marker voor Marleys nieuwe voordeur.");
             return;
         }
         // Geen bel in de scene: een knopje naast de voordeur.
@@ -2939,7 +3092,40 @@ public class HomeTogetherGame : MonoBehaviour
         marleyTouch = Story.AddInteractable<XRSimpleInteractable>(plate);
         marleyTouch.selectEntered.AddListener(_ => marleyTouched = true);
         marleyTouch.enabled = false;
-        Debug.Log($"[Home Together] Marleys deur: {(marleyDoor != null ? marleyDoor.name : "geen object, marker Story_Marley")} op {MarleyDoorPos}, deurbel op {at}");
+        Debug.LogWarning($"[Home Together] Geen '{marleyBellName}' in de scene: eenvoudige deurbel gemaakt bij {at}. Marleys deur: {(marleyDoor != null ? marleyDoor.name : "geen object, marker Story_Marley")} op {MarleyDoorPos}");
+    }
+
+    /// <summary>
+    /// Het deurblad van Marleys voordeur: het dichtstbijzijnde 'Exterior_Door…'-blad (geen kozijn, slot, scharnier of
+    /// klink) binnen 3 m van de bel. Zonder treffer: het oude zoeken naar een deel met 'door' in het huis.
+    /// </summary>
+    GameObject FindMarleyDoorLeaf(Vector3 near, GameObject house)
+    {
+        string[] notLeaf = { "frame", "lock", "hinge", "handle", "pommel", "wall", "baseboard", "bell" };
+        GameObject best = null;
+        float bestD = 3f;
+        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            var t = r.transform;
+            // naar boven tot het object met 'door' in de naam (de mesh zit soms een niveau dieper)
+            while (t != null && t.name.IndexOf("door", StringComparison.OrdinalIgnoreCase) < 0) t = t.parent;
+            if (t == null || t.IsChildOf(transform)) continue;
+            string n = t.name.ToLowerInvariant();
+            bool skip = false;
+            foreach (var w in notLeaf) if (n.Contains(w)) { skip = true; break; }
+            if (skip) continue;
+            float d = Vector3.Distance(Story.Center(t.gameObject), near);
+            if (d < bestD) { bestD = d; best = t.gameObject; }
+        }
+        if (best != null || house == null) return best;
+        float bd = float.MaxValue;
+        foreach (var t in house.GetComponentsInChildren<Transform>(true))
+        {
+            if (t == house.transform || t.name.IndexOf("door", StringComparison.OrdinalIgnoreCase) < 0 || t.GetComponentInChildren<Renderer>() == null) continue;
+            float d = Story.FlatDist(Story.Center(t.gameObject), near);
+            if (d < bd) { bd = d; best = t.gameObject; }
+        }
+        return best;
     }
 
     /// <summary>
@@ -2951,8 +3137,10 @@ public class HomeTogetherGame : MonoBehaviour
     {
         if (house == null) return;
         var mr = house.GetComponent<MeshRenderer>();
+        // Heeft het huis al colliders (het nieuwe House2 van Viktor, 07/12: muren, deur...), dan niets toevoegen:
+        // de collider-prefab hieronder is de vorm van het oude huis en zou onzichtbare muren maken.
         foreach (var c in house.GetComponentsInChildren<Collider>())
-            if (!c.isTrigger && c.GetComponent<MeshRenderer>() == mr) return; // heeft er al een
+            if (!c.isTrigger) return;
         var prefab = Resources.Load<GameObject>("HomeTogether/MarleyHouseCollider");
         GameObject col;
         if (prefab != null)
@@ -2995,6 +3183,8 @@ public class HomeTogetherGame : MonoBehaviour
         // Achter de deur, maar duidelijk hoorbaar (Renzo 02/12: was te zacht): vol volume tot 4 m, minder 3D.
         var marleyVoice = StorySounds.Play("marleydoor", bellPos + Vector3.up * 0.3f - MarleyDoorOut * 0.4f, 1f);
         if (marleyVoice != null) { marleyVoice.minDistance = 4f; marleyVoice.maxDistance = 30f; marleyVoice.spatialBlend = 0.6f; }
+        else Debug.LogWarning("[Home Together] Geen opname 'marleydoor' (staat het bestand als Git LFS-verwijzing op de schijf? Doe dan 'git lfs pull').");
+        CallSubtitles.Play(marleyVoice, marleyDoorSubtitles); // zonder opname staat de zin er toch, op de klok
     }
 
     bool windowHint;
