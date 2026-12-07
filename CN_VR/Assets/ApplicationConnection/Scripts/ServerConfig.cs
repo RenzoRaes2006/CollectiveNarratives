@@ -1,7 +1,7 @@
 using UnityEngine;
 
 // Waar de game de website vindt. Het asset staat in Assets/ApplicationConnection/Resources/ServerConfig.asset.
-[CreateAssetMenu(menuName = "Collective Narratives/Server Config", fileName = "ServerConfig")]
+[CreateAssetMenu(menuName = "Home Together/Server Config", fileName = "ServerConfig")]
 public class ServerConfig : ScriptableObject
 {
     [Tooltip("De online server (Quest-build)")]
@@ -10,7 +10,7 @@ public class ServerConfig : ScriptableObject
     [Tooltip("In de Unity Editor: de lokale server (webapp/: docker compose up --build, of dotnet run)")]
     public string editorServerUrl = "http://localhost:5000";
 
-    [Tooltip("Standaard voor iedereen. Eigen keuze per pc: menu Collective Narratives > Use local server (overschrijft dit)")]
+    [Tooltip("Standaard voor iedereen. Eigen keuze per pc: menu Home Together > Use local server (overschrijft dit)")]
     public bool useEditorServerInEditor = true;
 
     // Eigen keuze van deze pc (EditorPrefs, niet in git). -1 = niet gekozen, volg useEditorServerInEditor.

@@ -4,7 +4,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
-// Menu: Collective Narratives > Build tutorial street here
+// Menu: Home Together > Build tutorial street here
 // Zet de tutorial in de open scene (tutorial_scene): XR-rig, twee borden, verteller, loopzone,
 // onzichtbare muren, GRIP-aanduiding op de controllers en de build settings. Licht (nacht) blijft zoals de scene het heeft.
 // Alles staat onder "Tutorial (built)" en vertrekt vanaf het midden van de Scene view (kijkrichting = straatrichting).
@@ -15,7 +15,7 @@ public static class TutorialSceneBuilder
     const string RigPath = "Assets/Samples/XR Interaction Toolkit/3.5.1/Starter Assets/Prefabs/XR Origin (XR Rig).prefab";
     const string NextScene = "demo_city_night";
 
-    [MenuItem("Collective Narratives/Build tutorial street here")]
+    [MenuItem("Home Together/Build tutorial street here")]
     public static void Build()
     {
         var view = SceneView.lastActiveSceneView;
@@ -52,7 +52,7 @@ public static class TutorialSceneBuilder
 
     // Voor de scene na de tutorial (demo_city_night): alleen een rig als startplek, midden in de Scene view.
     // Geen SessionClient: die komt mee uit de tutorial.
-    [MenuItem("Collective Narratives/Put player start here")]
+    [MenuItem("Home Together/Put player start here")]
     public static void PutPlayerStart()
     {
         var view = SceneView.lastActiveSceneView;

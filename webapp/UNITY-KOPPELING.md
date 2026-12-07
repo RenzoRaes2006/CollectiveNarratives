@@ -1,4 +1,4 @@
-# Koppeling website ↔ Unity (Alone at Christmas VR)
+# Koppeling website ↔ Unity (Home Together)
 
 Dit document is de afspraak tussen de website (map `webapp/`) en het Unity-project (`CN_VR/`).
 **Verander je iets aan de hub? Pas dan eerst dit document aan en laat het het andere team weten.**

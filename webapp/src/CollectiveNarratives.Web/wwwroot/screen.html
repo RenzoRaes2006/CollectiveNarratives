@@ -3,9 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Big screen – Alone at Christmas VR</title>
+    <title>Big screen – Home Together</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito:wght@400;800&display=swap" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/css/style.css" />
     <link rel="stylesheet" href="/css/screen.css" />
   </head>
@@ -15,7 +16,7 @@
     <main>
       <!-- Koppelen: code uit de VR-bril invullen (op /screen) -->
       <section id="pair" hidden>
-        <div class="logo"><span class="home">Alone</span><span class="alone">at Christmas</span><span class="vr">BIG SCREEN</span></div>
+        <div class="logo"><span class="home">Home</span><span class="together">Together</span><span class="vr">BIG SCREEN</span></div>
         <h1>Pair the big screen</h1>
         <p class="big-text">Type the code shown in the VR headset.</p>
         <div id="pair-code"></div>
@@ -35,7 +36,7 @@
         <div class="card player-view lobby-view">
           <img id="lobby-video" class="player-video" alt="The street where Kevin lives" hidden />
           <div class="lobby-title" id="lobby-title">
-            <div class="logo"><span class="home">Alone</span><span class="alone">at Christmas</span></div>
+            <div class="logo"><span class="home">Home</span><span class="together">Together</span></div>
             <p class="muted big-text">The story is about to begin…</p>
           </div>
           <!-- Pas na Start begint de tutorial: tijd om iedereen te laten scannen en de speler klaar te zetten -->
@@ -63,7 +64,7 @@
           <!-- Zicht van de speler: de game stuurt een paar beelden per seconde. Zonder beeld: het titelbeeld. -->
           <img id="view-video" class="player-video" alt="What the player sees in the headset" hidden />
           <div id="view-title">
-            <div class="logo"><span class="home">Alone</span><span class="alone">at Christmas</span><span class="vr">VR</span></div>
+            <div class="logo"><span class="home">Home</span><span class="together">Together</span><span class="vr">VR</span></div>
             <p class="placeholder">The player's view will appear here.</p>
           </div>
           <div id="view-together" class="together-view overlay" hidden>

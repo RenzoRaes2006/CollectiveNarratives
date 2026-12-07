@@ -1,4 +1,4 @@
-# Plan: Alone at Christmas VR online (website + groot scherm + SignalR)
+# Plan: Home Together online (website + groot scherm + SignalR)
 
 19 oktober 2026 · fase 1 t/m 3 en 5a gebouwd, fase 4 klaar (wacht op de VPS)
 

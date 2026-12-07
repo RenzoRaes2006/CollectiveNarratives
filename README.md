@@ -1,6 +1,6 @@
-# CollectiveNarratives
+# Home Together
 
-Alone at Christmas VR: één speler in VR, het publiek stemt mee met de telefoon, alles live op een groot scherm.
+Home Together: één speler in VR, het publiek stemt mee met de telefoon, alles live op een groot scherm.
 
 | Map | Wat |
 |---|---|
