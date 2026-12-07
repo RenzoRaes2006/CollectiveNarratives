@@ -1538,16 +1538,13 @@ public class HomeTogetherGame : MonoBehaviour
     public Tip[] tips =
     {
         new Tip("0", "tip_0", "<b>Kevin:</b> The dog wants to go out. Maybe I should open the back door for him."),
-        new Tip("2", "tip_2", "<b>Kevin:</b> Something is blinking in the kitchen. I should go and take a look."),
         new Tip("3 De telefoon (", "tip_3a", "<b>Kevin:</b> Mom left me a note on the fridge. Maybe I should read it."),
         new Tip("3 De telefoon rinkelt", "tip_3b", "<b>Kevin:</b> Maybe I should answer the phone."),
         new Tip("5", "tip_5", "<b>Kevin:</b> The dog is back at the door. I should go and check on him."),
-        new Tip("7 ", "tip_7", "<b>Kevin:</b> It's so dark. I could fix the power, or find the flashlight in the kitchen."),
         new Tip("7a", "tip_7a", "<b>Kevin:</b> There's light in the electrical room. Maybe I can fix the power there."),
         new Tip("7b", "tip_7b", "<b>Kevin:</b> I need some light. I think the flashlight is in the kitchen."),
         new Tip("8a", "tip_8a", "<b>Kevin:</b> Someone is in the house! I have to hide in the closet."),
         new Tip("8b", "tip_8b", "<b>Kevin:</b> Someone is in the house! I have to get out through the window."),
-        new Tip("8c", "tip_8c", "<b>Kevin:</b> Someone is in the house! I have to hide, or get out through the window."),
         new Tip("9b", "tip_9b", "<b>Kevin:</b> Marley's lights are on. I should ring her doorbell."),
         new Tip("10 Einde: cadeau", "tip_10", "<b>Kevin:</b> The tree lights are back on. Is something waiting for me by the tree?"),
     };

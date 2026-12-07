@@ -70224,10 +70224,6 @@ MonoBehaviour:
     sound: tip_0
     text: <b>Kevin:</b> The dog wants to go out. Maybe I should open the back door
       for him.
-  - step: 2
-    sound: tip_2
-    text: <b>Kevin:</b> Something is blinking in the kitchen. I should go and take
-      a look.
   - step: 3 De telefoon (
     sound: tip_3a
     text: <b>Kevin:</b> Mom left me a note on the fridge. Maybe I should read it.
@@ -70237,10 +70233,6 @@ MonoBehaviour:
   - step: 5
     sound: tip_5
     text: <b>Kevin:</b> The dog is back at the door. I should go and check on him.
-  - step: '7 '
-    sound: tip_7
-    text: <b>Kevin:</b> It's so dark. I could fix the power, or find the flashlight
-      in the kitchen.
   - step: 7a
     sound: tip_7a
     text: <b>Kevin:</b> There's light in the electrical room. Maybe I can fix the
@@ -70254,10 +70246,6 @@ MonoBehaviour:
   - step: 8b
     sound: tip_8b
     text: <b>Kevin:</b> Someone is in the house! I have to get out through the window.
-  - step: 8c
-    sound: tip_8c
-    text: <b>Kevin:</b> Someone is in the house! I have to hide, or get out through
-      the window.
   - step: 9b
     sound: tip_9b
     text: <b>Kevin:</b> Marley's lights are on. I should ring her doorbell.
