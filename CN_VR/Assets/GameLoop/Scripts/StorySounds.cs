@@ -46,7 +46,8 @@ public static class StorySounds
             clip = Resources.Load<AudioClip>("HomeTogetherSounds/" + name);
             // Geen eigen opname = geen geluid, behalve de kerstjingle (die blijft als gemaakt geluid).
             // Ook het magneetje (Renzo 02/12: zonder opname hoorde je niets): gemaakt geklepper tot er een magnet.wav is.
-            if (clip == null && (name == "jingle" || name == "magnet")) clip = Make(name);
+            // En de deurbel bij Marley (07/12): zonder doorbell.ogg (of als die alleen een Git LFS-verwijzing is) toch ding-dong.
+            if (clip == null && (name == "jingle" || name == "magnet" || name == "doorbell")) clip = Make(name);
             cache[name] = clip;
         }
         return clip;
@@ -289,6 +290,20 @@ public static class StorySounds
                     d[i] = 0.3f * Mathf.Sin(Tau * phase) + 0.1f * Mathf.Sin(Tau * 2f * phase);
                 }
                 break;
+
+            case "doorbell": // ding-dong van Marleys deurbel (plaatshouder tot er een echte doorbell.ogg is)
+            {
+                d = Buf(1.8f);
+                for (int i = 0; i < d.Length; i++)
+                {
+                    float t = (float)i / Rate;
+                    float t2 = t - 0.55f;
+                    float ding = 0.35f * (Mathf.Sin(Tau * 659.25f * t) + 0.3f * Mathf.Sin(Tau * 1318.5f * t)) * Mathf.Exp(-t * 3f);
+                    float dong = t2 < 0f ? 0f : 0.35f * (Mathf.Sin(Tau * 523.25f * t2) + 0.3f * Mathf.Sin(Tau * 1046.5f * t2)) * Mathf.Exp(-t2 * 2.2f);
+                    d[i] = ding + dong;
+                }
+                break;
+            }
 
             case "jingle": // zacht kerstdeuntje uit de boom
             {
