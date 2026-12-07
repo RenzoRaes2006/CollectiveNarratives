@@ -1811,7 +1811,7 @@ public class HomeTogetherGame : MonoBehaviour
             if (vote.winner == "") KevinDecides(vote, picked || vote.winner == "opnemen" ? "opnemen" : "rinkelen");
             StopRinging();
             // Kevin nam niet op (gelijkspel): het antwoordapparaat speelt Marleys bericht, als die opname er is.
-            if (!picked && Resources.Load<AudioClip>("HomeTogetherSounds/voicemail") != null)
+            if (!picked && vote.winner != "opnemen" && Resources.Load<AudioClip>("HomeTogetherSounds/voicemail") != null)
             {
                 var machine = StorySounds.Play("voicemail", P.phone, 0.9f);
                 CallSubtitles.Play(machine, voicemailSubtitles);
@@ -3114,6 +3114,8 @@ public class HomeTogetherGame : MonoBehaviour
             bool skip = false;
             foreach (var w in notLeaf) if (n.Contains(w)) { skip = true; break; }
             if (skip) continue;
+            var size = Story.Bounds(t.gameObject).size;
+            if (Mathf.Max(size.x, size.y, size.z) > 3f) continue; // geen groep met muren erbij, alleen een deurblad
             float d = Vector3.Distance(Story.Center(t.gameObject), near);
             if (d < bestD) { bestD = d; best = t.gameObject; }
         }

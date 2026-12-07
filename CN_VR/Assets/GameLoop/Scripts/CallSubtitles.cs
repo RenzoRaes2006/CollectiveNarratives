@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 /// <summary>
@@ -22,7 +23,7 @@ public class CallSubtitles : MonoBehaviour
         public Line(float start, float end, string text) { this.start = start; this.end = end; this.text = text; }
     }
 
-    const float Distance = 1.6f, MinDistance = 0.5f, Below = 0.32f, Follow = 3f, FadeIn = 0.15f, FadeOutTime = 0.35f;
+    const float Distance = 1.3f, Below = 0.3f, Follow = 3f, FadeIn = 0.15f, FadeOutTime = 0.35f;
 
     static CallSubtitles instance;
 
@@ -118,13 +119,10 @@ public class CallSubtitles : MonoBehaviour
         var flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
         if (flat.sqrMagnitude < 0.01f) flat = Vector3.ProjectOnPlane(head.up, Vector3.up);
         flat.Normalize();
-        // Staat er een muur voor je, dan komt de tekst dichterbij (en kleiner): hij verdwijnt nooit in de muur.
-        float dist = Distance;
-        if (Physics.Raycast(head.position, flat, out var hit, Distance + 0.3f, ~0, QueryTriggerInteraction.Ignore))
-            dist = Mathf.Clamp(hit.distance - 0.2f, MinDistance, Distance);
-        float k = dist / Distance;
-        caption.localScale = Vector3.one * (0.001f * k);
-        var target = head.position + flat * dist + Vector3.down * (Below * k);
+        // Vaste afstand: de tekst wordt altijd bovenop alles getekend (ZTest Always, zie Build), dus een muur of de
+        // telefoon vlak voor Kevin verbergt hem niet meer (07/12: bij het antwoordapparaat stond hij achter de muur).
+        caption.localScale = Vector3.one * 0.001f;
+        var target = head.position + flat * Distance + Vector3.down * Below;
         bool hidden = group.alpha <= 0.01f;
         caption.position = hidden ? target : Vector3.Lerp(caption.position, target, 1f - Mathf.Exp(-Follow * Time.deltaTime));
         caption.rotation = Quaternion.LookRotation(caption.position - head.position, Vector3.up);
@@ -163,6 +161,11 @@ public class CallSubtitles : MonoBehaviour
         shadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
         shadow.effectDistance = new Vector2(3f, -3f);
         line.rectTransform.sizeDelta = new Vector2(1300, 240);
+        // Altijd bovenop: niet wegvallen achter de muur met de telefoon, de hoorn of Marleys deur.
+        var mat = new Material(Canvas.GetDefaultCanvasMaterial()) { name = "Ondertitel (altijd bovenop)" };
+        mat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+        mat.renderQueue = 4000;
+        line.material = mat;
 
         // Zelfde laag als de tutorial-ondertitels: zichtbaar in de bril, niet in de stream naar het grote scherm.
         foreach (var t in caption.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = PlayerViewStreamer.CaptionLayer;
