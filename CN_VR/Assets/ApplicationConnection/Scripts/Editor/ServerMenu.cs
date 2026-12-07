@@ -1,11 +1,11 @@
 using UnityEditor;
 
-// Menu: Collective Narratives > Use local server
+// Menu: Home Together > Use local server
 // Vinkje aan = de Editor praat met http://localhost:5000 (webapp: docker compose up --build).
 // Vinkje uit = de live server. Alleen voor deze pc (EditorPrefs), dus geen wijziging in git.
 public static class ServerMenu
 {
-    const string Item = "Collective Narratives/Use local server";
+    const string Item = "Home Together/Use local server";
 
     [MenuItem(Item)]
     static void Toggle()

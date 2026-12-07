@@ -82,7 +82,7 @@ def title(text, t0, t1, size, y, channel, fnt=None, fin=0.8, fout=0.8, alpha=1.0
     return s
 
 
-title('Collective Narratives', 0.3, 3.4, 96, 0.54, 3)
+title('Home Together', 0.3, 3.4, 96, 0.54, 3)
 title('presents', 0.9, 3.4, 52, 0.42, 4)
 title('Christmas Eve.', 6.2, 9.3, 64, 0.16, 3)
 title('A quiet night in.', 11.2, 14.6, 64, 0.16, 3)

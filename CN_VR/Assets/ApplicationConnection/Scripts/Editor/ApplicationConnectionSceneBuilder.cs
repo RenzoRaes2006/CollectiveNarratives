@@ -3,7 +3,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
-// Menu: Collective Narratives > Maak scene 'Application Connection'
+// Menu: Home Together > Maak scene 'Application Connection'
 // (of zonder Unity-venster: zie BuildFromCommandLine)
 // Maakt Assets/Scenes/ApplicationConnection.unity met camera, licht, vloer, telefoon en de koppeling,
 // plus Assets/ApplicationConnection/Resources/ServerConfig.asset als dat er nog niet is.
@@ -13,7 +13,7 @@ public static class ApplicationConnectionSceneBuilder
     const string ScenePath = "Assets/Scenes/ApplicationConnection.unity";
     const string ConfigPath = "Assets/ApplicationConnection/Resources/ServerConfig.asset";
 
-    [MenuItem("Collective Narratives/Create scene 'Application Connection'")]
+    [MenuItem("Home Together/Create scene 'Application Connection'")]
     public static void Build()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
