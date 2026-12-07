@@ -77,6 +77,7 @@ public class HomeTogetherGame : MonoBehaviour
     [Tooltip("Seconden voor 'inbreker' als de telefoon niet opgenomen werd.")] public int fastVoteSeconds = 8;
     [Tooltip("Seconden voor de samen-actie.")] public int togetherSeconds = 5;
     [Tooltip("Even wachten na het laden voor het verhaal start.")] public float startDelay = 2f;
+    [Tooltip("Volume factor for the snow sounds outside (wind, footsteps in the snow).")] [Range(0f, 1f)] public float snowVolume = 0.5f;
 
     [Header("Kast (verstoppen)")]
     [Tooltip("Zo ver (meter) zit Kevins hoofd onder de plank van de kast als hij zich verstopt.")] public float closetHeadUnderShelf = 0.15f;
@@ -93,7 +94,6 @@ public class HomeTogetherGame : MonoBehaviour
     [Tooltip("Zo ver (meter) staat de 'Main Knob' van de stroomkast naar beneden geschoven tot Kevin de stroom terugzet.")] public float fuseKnobDrop = 0.05f;
     [Tooltip("Loopsnelheid (m/s) van de inbreker als hij binnenkomt.")] public float burglarInSpeed = 0.55f;
     [Tooltip("Na de achterdeur loopt de inbreker tot net voor de opening van deze deur en blijft daar staan.")] public string robStopAt = "Door_3B (1)";
-    [Tooltip("Zo veel seconden voor het einde van het geluid 'breakin' vliegt de achterdeur open.")] public float breakInDoorBeforeEnd = 0.3f;
     [Tooltip("Afstand (meter) van het zwarte eindscherm met de keuzeboom voor het hoofd.")] public float endScreenDistance = 2.5f;
     [Tooltip("Zo lang (s) blijft het eindscherm staan voor de sessie stopt.")] public float endScreenSeconds = 30f;
 
@@ -328,6 +328,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         if (!autoStart) yield break;
         StorySounds.SetOverrides(soundOverrides);
+        StorySounds.SnowVolume = snowVolume;
         Names = objects;
         yield return null; // eerst VRDoorSetup en de XR-rig
         DesktopTestRig.Ensure(this, desktopTest);
@@ -345,6 +346,7 @@ public class HomeTogetherGame : MonoBehaviour
         }
         yield return new WaitForSeconds(startDelay);
         Setup();
+        StartCoroutine(TipWatcher());
         yield return RunStory();
     }
 
@@ -703,6 +705,7 @@ public class HomeTogetherGame : MonoBehaviour
         }
 
         AddMissingColliders(houseRoot);
+        SetupBoobyTrap();
 
         // Ambient geluid op het echte voorwerp (klok); zonder klok op een vaste plek in de kamer.
         var clockObj = Story.FindContains("clock", "block");
@@ -786,7 +789,8 @@ public class HomeTogetherGame : MonoBehaviour
             var sticky = FindFirstObjectByType<StickyNote>(FindObjectsInactive.Include);
             note = sticky != null ? sticky.gameObject : null;
         }
-        noteGlow = Story.MakeLight("Gloed briefje", P.note + Story.FlatDir(P.note, P.start, Vector3.zero) * 0.25f, LightType.Point, new Color(1f, 0.9f, 0.4f), 0f, 1.2f, transform);
+        noteGlow = Story.MakeLight("Gloed briefje", P.note + Story.FlatDir(P.note, P.start, Vector3.zero) * 0.25f, LightType.Point, new Color(1f, 0.9f, 0.4f), 0f, 3f, transform);
+        noteGlow.renderMode = LightRenderMode.ForcePixel;
         if (note == null)
         {
             Debug.LogWarning("[Home Together] Geen StickyNote gevonden: Kevin 'leest' het briefje door ernaar te kijken op Story_Briefje.");
@@ -816,7 +820,7 @@ public class HomeTogetherGame : MonoBehaviour
     public float noteReadSecondsWithoutVoice = 6f;
 
     [Tooltip("Tekst op de post-it op de koelkast (Engels, zoals de opname 'note').")]
-    [TextArea(2, 5)] public string noteText = "Kevin,\nDon't forget to lock all doors\nMom x";
+    [TextArea(2, 5)] public string noteText = "Kevin,\nDon't forget to lock all doors\nx Mom";
 
     /// <summary>
     /// Kevin leest het briefje: het komt groot voor zijn ogen, mama's stem leest het voor (geluid "note"), Kevin kan even
@@ -837,7 +841,7 @@ public class HomeTogetherGame : MonoBehaviour
 
         var clip = StorySounds.Get("note");
         bool hasVoice = Resources.Load<AudioClip>("HomeTogetherSounds/note") != null;
-        if (hasVoice) StorySounds.Play("note", head.position + head.forward * 0.3f, 1f, false, head);
+        if (hasVoice) CallSubtitles.Play(StorySounds.Play("note", head.position + head.forward * 0.3f, 1f, false, head), noteSubtitles);
         float until = Time.time + (hasVoice && clip != null ? clip.length + 0.6f : noteReadSecondsWithoutVoice);
         while (Time.time < until && !Skip()) yield return null;
 
@@ -925,6 +929,21 @@ public class HomeTogetherGame : MonoBehaviour
     {
         new CallSubtitles.Line(0f, 4f, "<b>Marley:</b> Hold on a minute darling, I'm almost there!"),
     };
+    public CallSubtitles.Line[] whisperSubtitles =
+    {
+        new CallSubtitles.Line(0f, 2.3f, "<b>Burglar:</b> I don't think anyone is home."),
+    };
+    public CallSubtitles.Line[] noteSubtitles =
+    {
+        new CallSubtitles.Line(0f, 2.6f, "<b>Mom:</b> Kevin, don't forget to lock all doors."),
+        new CallSubtitles.Line(2.6f, 4.1f, "<b>Mom:</b> x Mom"),
+    };
+    // Timed on police.mp3 (8.7 s): the pause between the two sentences is at about 3.5-3.9 s.
+    public CallSubtitles.Line[] policeSubtitles =
+    {
+        new CallSubtitles.Line(0f, 3.7f, "<b>Police:</b> Kevin, this is the police. Everything is alright now."),
+        new CallSubtitles.Line(3.7f, 8.7f, "<b>Police:</b> The burglar is gone and you are safe. You can come inside now."),
+    };
     [Tooltip("Hint als Kevin de hoorn vasthoudt maar niet aan zijn oor brengt.")]
     public string receiverEarHint = "Hold the receiver to your ear";
 
@@ -965,6 +984,9 @@ public class HomeTogetherGame : MonoBehaviour
         receiverGrab.throwOnDetach = false;
         receiverGrab.useDynamicAttach = true; // vastpakken waar je hand is
         receiverGrab.retainTransformParent = true;
+        // The controllers' Near-Far Interactors use far attach mode Far: grabbed from a distance, the receiver stayed
+        // on the ray. Near = it jumps into your hand at once.
+        receiverGrab.farAttachMode = UnityEngine.XR.Interaction.Toolkit.Attachment.InteractableFarAttachMode.Near;
 
         receiverHomeParent = receiver.parent;
         receiverHomePos = receiver.localPosition;
@@ -1384,6 +1406,180 @@ public class HomeTogetherGame : MonoBehaviour
         done(ok);
     }
 
+    // ---------- Booby trap: a side job for the waiting moments ----------
+
+    readonly List<GameObject> trapItems = new List<GameObject>();
+    Bounds trapTop;
+
+    /// <summary>
+    /// A few things to grab (paint can, marbles, rope, box of nails) and a small table to put them on. Purely a side
+    /// job for the fixed waits: no hint, no voice, no glow, it blocks nothing and the story never checks it.
+    /// Putting something on the table gives a small click.
+    /// </summary>
+    void SetupBoobyTrap()
+    {
+        var avoid = new List<Vector3> { P.closet, doorInside, P.phone, P.gardenWindow, P.fuseBox, P.cellarDoor, P.note, P.flashlight, P.tree };
+        if (!FreeFloorSpot(P.tree, new Vector3(0.9f, 0.75f, 0.6f), 1.8f, 4.5f, avoid, out var tableAt)) { Debug.LogWarning("[Home Together] Booby trap: no free spot for the table."); return; }
+        var wood = new Color(0.45f, 0.3f, 0.18f);
+        var table = new GameObject("Boobytrap tafel");
+        table.transform.SetParent(transform, false);
+        table.transform.position = tableAt;
+        table.transform.rotation = Quaternion.LookRotation(Story.FlatDir(tableAt, P.tree, P.forward));
+        var top = Story.Block("Blad", PrimitiveType.Cube, Vector3.zero, new Vector3(0.9f, 0.04f, 0.6f), wood, table.transform, false);
+        top.transform.localPosition = new Vector3(0f, 0.73f, 0f);
+        for (int i = 0; i < 4; i++)
+        {
+            var leg = Story.Block("Poot", PrimitiveType.Cube, Vector3.zero, new Vector3(0.05f, 0.71f, 0.05f), wood, table.transform, false);
+            leg.transform.localPosition = new Vector3((i % 2 == 0 ? -1 : 1) * 0.4f, 0.355f, (i < 2 ? -1 : 1) * 0.25f);
+        }
+        var box = table.AddComponent<BoxCollider>();
+        box.center = new Vector3(0f, 0.375f, 0f);
+        box.size = new Vector3(0.9f, 0.75f, 0.6f);
+        trapTop = new Bounds(tableAt + Vector3.up * 0.9f, new Vector3(1.0f, 0.4f, 1.0f));
+        avoid.Add(tableAt);
+
+        // One thing near each room, on the floor.
+        Vector3[] near = { P.note, doorInside, P.phone, P.tree };
+        string[] names = { "Verfblik", "Knikkers", "Touw", "Doos spijkers" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (!FreeFloorSpot(near[i], new Vector3(0.3f, 0.25f, 0.3f), 0.8f, 3f, avoid, out var at)) continue;
+            avoid.Add(at);
+            var item = MakeTrapItem(names[i], at);
+            var grab = Story.AddInteractable<XRGrabInteractable>(item);
+            grab.throwOnDetach = false;
+            grab.farAttachMode = UnityEngine.XR.Interaction.Toolkit.Attachment.InteractableFarAttachMode.Near;
+            var body = item.GetComponent<Rigidbody>();
+            body.mass = 0.5f;
+            MakeDynamic(body);
+            grab.selectExited.AddListener(_ => StartCoroutine(ClickIfOnTable(item)));
+            trapItems.Add(item);
+        }
+        Debug.Log($"[Home Together] Booby trap: table at {tableAt}, {trapItems.Count} things to grab.");
+    }
+
+    GameObject MakeTrapItem(string name, Vector3 floorAt)
+    {
+        var root = new GameObject(name);
+        root.transform.SetParent(transform, false);
+        root.transform.position = floorAt;
+        Collider col;
+        switch (name)
+        {
+            case "Verfblik":
+                Story.Block("Blik", PrimitiveType.Cylinder, floorAt + Vector3.up * 0.09f, new Vector3(0.16f, 0.09f, 0.16f), new Color(0.75f, 0.2f, 0.15f), root.transform, false);
+                Story.Block("Deksel", PrimitiveType.Cylinder, floorAt + Vector3.up * 0.185f, new Vector3(0.165f, 0.006f, 0.165f), new Color(0.6f, 0.6f, 0.62f), root.transform, false);
+                var c = root.AddComponent<CapsuleCollider>(); c.center = Vector3.up * 0.095f; c.radius = 0.08f; c.height = 0.19f; col = c;
+                break;
+            case "Knikkers":
+                Story.Block("Pot", PrimitiveType.Cylinder, floorAt + Vector3.up * 0.07f, new Vector3(0.11f, 0.07f, 0.11f), new Color(0.7f, 0.85f, 0.95f), root.transform, false);
+                Color[] colors = { Color.red, Color.blue, Color.green, Color.yellow, new Color(1f, 0.5f, 0f) };
+                for (int k = 0; k < 5; k++)
+                    Story.Block("Knikker", PrimitiveType.Sphere, floorAt + new Vector3((k % 3 - 1) * 0.03f, 0.15f + (k / 3) * 0.025f, (k % 2) * 0.02f - 0.01f), Vector3.one * 0.03f, colors[k], root.transform, false);
+                var c2 = root.AddComponent<CapsuleCollider>(); c2.center = Vector3.up * 0.08f; c2.radius = 0.06f; c2.height = 0.17f; col = c2;
+                break;
+            case "Touw":
+                for (int k = 0; k < 3; k++)
+                    Story.Block("Lus", PrimitiveType.Cylinder, floorAt + Vector3.up * (0.015f + k * 0.03f), new Vector3(0.28f - k * 0.04f, 0.015f, 0.28f - k * 0.04f), new Color(0.75f, 0.62f, 0.38f), root.transform, false);
+                var b = root.AddComponent<BoxCollider>(); b.center = Vector3.up * 0.045f; b.size = new Vector3(0.28f, 0.09f, 0.28f); col = b;
+                break;
+            default:
+                Story.Block("Doos", PrimitiveType.Cube, floorAt + Vector3.up * 0.05f, new Vector3(0.18f, 0.1f, 0.12f), new Color(0.2f, 0.35f, 0.6f), root.transform, false);
+                var b2 = root.AddComponent<BoxCollider>(); b2.center = Vector3.up * 0.05f; b2.size = new Vector3(0.18f, 0.1f, 0.12f); col = b2;
+                break;
+        }
+        root.AddComponent<Rigidbody>();
+        return root;
+    }
+
+    /// <summary>Let go above the table: once it lies still on the table, a small click. Nothing else happens.</summary>
+    IEnumerator ClickIfOnTable(GameObject item)
+    {
+        yield return new WaitForSeconds(0.5f);
+        if (item == null || !trapTop.Contains(item.transform.position + Vector3.up * 0.05f)) yield break;
+        StorySounds.Play("magnet", item.transform.position, 0.5f);
+    }
+
+    /// <summary>A free spot on Kevin's floor (indoors, nothing in the way, away from the story places) near 'near'.</summary>
+    bool FreeFloorSpot(Vector3 near, Vector3 size, float minR, float maxR, List<Vector3> avoid, out Vector3 spot)
+    {
+        for (float r = minR; r <= maxR; r += 0.4f)
+            for (int a = 0; a < 16; a++)
+            {
+                Vector3 p = Floor(near + Quaternion.Euler(0f, a * 22.5f, 0f) * Vector3.forward * r, 0f);
+                spot = p;
+                if (!houseBounds.Contains(p + Vector3.up)) continue;
+                if (!Physics.Raycast(p + Vector3.up * 0.5f, Vector3.down, out var floorHit, 0.8f, ~0, QueryTriggerInteraction.Ignore) || Mathf.Abs(floorHit.point.y - P.floorY) > 0.08f) continue;
+                if (!Physics.Raycast(p + Vector3.up, Vector3.up, 3f, ~0, QueryTriggerInteraction.Ignore)) continue; // indoors: a ceiling above
+                bool far = true;
+                foreach (var v in avoid) if (Story.FlatDist(v, p) < 1.3f) { far = false; break; }
+                if (!far) continue;
+                if (Physics.CheckBox(p + Vector3.up * (size.y / 2f + 0.03f), size / 2f + new Vector3(0.15f, 0f, 0.15f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
+                return true;
+            }
+        spot = near;
+        return false;
+    }
+
+    // ---------- Tips when Kevin is stuck ----------
+
+    [Serializable]
+    public class Tip
+    {
+        [Tooltip("The tip is for every step whose name starts with this (see the 'step' status field).")] public string step;
+        [Tooltip("Recording: Resources/HomeTogetherSounds/<sound> (no file = only the subtitle).")] public string sound;
+        [TextArea(1, 3)] public string text;
+        public Tip() { }
+        public Tip(string step, string sound, string text) { this.step = step; this.sound = sound; this.text = text; }
+    }
+
+    [Header("Tips (Kevin talks to himself when he is stuck)")]
+    [Tooltip("Seconds in the same step before Kevin says his tip (once per step, never during a vote).")] public float tipAfterSeconds = 30f;
+    public Tip[] tips =
+    {
+        new Tip("0", "tip_0", "<b>Kevin:</b> The dog wants to go out. Maybe I should open the back door for him."),
+        new Tip("3 De telefoon (", "tip_3a", "<b>Kevin:</b> Mom left me a note on the fridge. Maybe I should read it."),
+        new Tip("3 De telefoon rinkelt", "tip_3b", "<b>Kevin:</b> Maybe I should answer the phone."),
+        new Tip("5", "tip_5", "<b>Kevin:</b> The dog is back at the door. I should go and check on him."),
+        new Tip("7a", "tip_7a", "<b>Kevin:</b> There's light in the electrical room. Maybe I can fix the power there."),
+        new Tip("7b", "tip_7b", "<b>Kevin:</b> I need some light. I think the flashlight is in the kitchen."),
+        new Tip("8a", "tip_8a", "<b>Kevin:</b> Someone is in the house! I have to hide in the closet."),
+        new Tip("8b", "tip_8b", "<b>Kevin:</b> Someone is in the house! I have to get out through the window."),
+        new Tip("9b", "tip_9b", "<b>Kevin:</b> Marley's lights are on. I should ring her doorbell."),
+        new Tip("10 Einde: cadeau", "tip_10", "<b>Kevin:</b> The tree lights are back on. Is something waiting for me by the tree?"),
+    };
+
+    /// <summary>
+    /// Is Kevin longer than tipAfterSeconds in the same step, he says one tip for that step (first person, recorded
+    /// voice + subtitle, also on the big screen). Never during a vote or while other subtitles are on.
+    /// </summary>
+    IEnumerator TipWatcher()
+    {
+        string current = null;
+        float since = 0f;
+        var given = new HashSet<string>();
+        while (step != "Einde")
+        {
+            // The clock stands still during a vote: right after a vote nobody has been stuck yet.
+            if (step != current || activeVote != null) { current = step; since = Time.time; }
+            if (Time.time - since > tipAfterSeconds && activeVote == null && !CallSubtitles.Busy && !given.Contains(step))
+            {
+                given.Add(step);
+                Tip tip = null;
+                foreach (var t in tips) if (t != null && !string.IsNullOrEmpty(t.step) && step.StartsWith(t.step)) { tip = t; break; }
+                if (tip != null)
+                {
+                    Debug.Log($"[Home Together] Tip ({step}): {tip.text}");
+                    var voice = string.IsNullOrEmpty(tip.sound) ? null : StorySounds.Play(tip.sound, head.position - head.up * 0.1f, 1f, false, head);
+                    if (voice != null) voice.spatialBlend = 0.3f; // Kevin's own voice: in your head
+                    CallSubtitles.Play(voice, voice != null ? new[] { new CallSubtitles.Line(0f, voice.clip.length + 0.3f, tip.text) }
+                                                            : new[] { new CallSubtitles.Line(0f, 4.5f, tip.text) });
+                }
+            }
+            yield return null;
+        }
+    }
+
     // ---------- Het verhaal ----------
 
     IEnumerator RunStory()
@@ -1433,9 +1629,10 @@ public class HomeTogetherGame : MonoBehaviour
         OpenBackDoor(120f);
         yield return WaitFor(() => Mathf.Abs(backDoor.OpenAngle) > Mathf.Abs(backDoorOutAngle) - 5f, 3f);
 
-        // De hond loopt (om de open deur heen, met padzoeken) naar buiten en blijft daar staan.
-        yield return Story.Walk(dog.transform, Floor(doorOutside + doorOut * 2.5f, 0f), 2.5f, dogAnim, 0.2f);
-        Story.Face(dog.transform, doorInside);
+        // The dog runs out and on into the garden, away from the door, and never turns back to Kevin (playtest: players
+        // thought they had to follow him). He disappears once Kevin can't see him.
+        yield return Story.Walk(dog.transform, Floor(doorOutside + doorOut * 1.5f, 0f), 3f, dogAnim, 0.2f);
+        StartCoroutine(DogRunsOff());
 
         // De hond is erdoor: de deur gaat pas dicht als Kevin binnen staat en uit de deuropening is, anders klemt
         // de dichtgaande deur hem vast (Renzo 02/12).
@@ -1443,7 +1640,25 @@ public class HomeTogetherGame : MonoBehaviour
         yield return new WaitUntil(KevinClearOfBackDoor);
         CloseBackDoor();
         yield return WaitFor(() => Mathf.Abs(backDoor.OpenAngle) < 3f, 3f);
-        dog.SetActive(false);
+    }
+
+    IEnumerator DogRunsOff()
+    {
+        Vector3 side = Vector3.Cross(Vector3.up, doorOut);
+        var run = StartCoroutine(Story.Walk(dog.transform, Floor(doorOutside + doorOut * 14f + side * 5f, 0f), 4f, dogAnim, 0.2f));
+        // Gone as soon as Kevin can't see him (out of view, behind a wall or the closed door); step 5 needs him again.
+        var noHedges = new List<Bounds>();
+        while (dog.activeSelf && (step.StartsWith("0") || step.StartsWith("1")))
+        {
+            Vector3 d = dog.transform.position + Vector3.up * 0.4f;
+            bool seen = head != null && Looking(d, 55f) && Vector3.Distance(head.position, d) < 25f && !BlockedView(head.position, d, noHedges);
+            if (!seen) break;
+            yield return null;
+        }
+        StopCoroutine(run);
+        foreach (var c in dog.GetComponentsInChildren<Collider>(true)) if (!c.isTrigger) c.enabled = true; // Walk turned them off
+        if (dogAnim != null) dogAnim.speed = 0f;
+        if (step.StartsWith("0") || step.StartsWith("1")) dog.SetActive(false);
     }
 
 
@@ -1676,6 +1891,7 @@ public class HomeTogetherGame : MonoBehaviour
         {
             var t = hit.collider.transform;
             if (t.IsChildOf(transform) || (originT != null && t.IsChildOf(originT)) || (van != null && t.IsChildOf(van))) continue;
+            if ((dog != null && t.IsChildOf(dog.transform)) || (rob != null && t.IsChildOf(rob.transform))) continue;
             return true;
         }
         return false;
@@ -1685,6 +1901,7 @@ public class HomeTogetherGame : MonoBehaviour
     IEnumerator Step1_HomeAlone()
     {
         step = "1 Alleen thuis";
+        StartCoroutine(FlashNote()); // the note blinks from the start of step 1 until Kevin reads it
         yield return WaitFor(() => false, 15f);
         Vector3 a = P.street - P.right * 20f, b = P.street;
         var engine = StorySounds.Play("engine", a, 0.9f, true);
@@ -1703,7 +1920,6 @@ public class HomeTogetherGame : MonoBehaviour
         beam.enabled = false;
         yield return new WaitForSeconds(0.8f);
         StorySounds.Play("slam", P.street, 0.7f, false, null, 1.3f); // portier
-        StartCoroutine(FlashNote());
     }
 
     // 2. Het briefje: de keuken lokt (gloed, gezoem, magneetje). Kerstbal rolt naar de telefoon.
@@ -1789,7 +2005,7 @@ public class HomeTogetherGame : MonoBehaviour
             yield return WaitFor(() => Near(P.phone, 1.2f));
             StopRinging();
             yield return new WaitForSeconds(1.2f);
-            StorySounds.Play("whisper", doorOutside + Vector3.up * 1.6f, 0.9f);
+            CallSubtitles.Play(StorySounds.Play("whisper", doorOutside + Vector3.up * 1.6f, 0.9f), whisperSubtitles);
             burglarsFast = true;
         }
         else
@@ -1802,7 +2018,7 @@ public class HomeTogetherGame : MonoBehaviour
             if (receiverGrab != null) receiverGrab.enabled = true;
             while (!Skip())
             {
-                if (PhonePicked()) { picked = true; break; }
+                if (PhonePicked()) { picked = true; StartCoroutine(RobPastPhoneWindow()); break; }
                 if (Near(P.phone, 1.5f)) { if (atPhoneSince < 0f) atPhoneSince = Time.time; }
                 bool holding = receiverGrab != null && receiverGrab.isSelected;
                 if (vote.winner == "" && !holding && atPhoneSince > 0f && Time.time - atPhoneSince > 25f) break;
@@ -2035,6 +2251,26 @@ public class HomeTogetherGame : MonoBehaviour
             Vector3 outDir = Story.FlatDir(P.tree, P.gardenWindow, P.forward);
             from = Floor(P.gardenWindow + outDir * 1.8f - Vector3.Cross(Vector3.up, outDir) * 4f, 0f);
         }
+        yield return RobSneaksPast(from, to);
+    }
+
+    [Tooltip("Window behind the phone: when Kevin answers, the burglar sneaks past outside it.")] public string phoneWindow = "Window_1B (7)";
+
+    /// <summary>Kevin answers the phone (step 3): outside, the burglar sneaks past the window behind the phone and is gone.</summary>
+    IEnumerator RobPastPhoneWindow()
+    {
+        var win = Named(phoneWindow, P.phone);
+        if (win == null) { Debug.LogWarning($"[Home Together] '{phoneWindow}' not found: no burglar past the phone window."); yield break; }
+        var wb = Story.Bounds(win);
+        Vector3 n = wb.size.x < wb.size.z ? Vector3.right : Vector3.forward;
+        Vector3 inside = houseBounds.size.sqrMagnitude > 0.01f ? houseBounds.center : P.tree;
+        if (Vector3.Dot(Story.Flat(wb.center - inside), n) < 0f) n = -n; // outward
+        Vector3 side = Vector3.Cross(Vector3.up, n);
+        yield return RobSneaksPast(Floor(wb.center + n * 1.4f + side * 4f, 0f), Floor(wb.center + n * 1.4f - side * 4f, 0f));
+    }
+
+    IEnumerator RobSneaksPast(Vector3 from, Vector3 to)
+    {
         if (rob == null) { yield return Footsteps("snowstep", from, to, 12, 0.6f, 1f); yield break; }
         rob.SetActive(true);
         rob.transform.position = from;
@@ -2609,15 +2845,14 @@ public class HomeTogetherGame : MonoBehaviour
         step = "8 Iemand komt binnen";
         yield return WaitFor(() => InLiving() || InKitchen(), 20f);
 
-        // Eerst het geluid van inbreken aan de achterdeur ('breakin'); aan het einde ervan vliegt de deur open (BAM)
-        // en start de stemming meteen. Zonder opname gaat de deur meteen open.
-        var breakIn = StorySounds.Play("breakin", Floor(doorOutside, 1.2f), 1f);
-        float breakLen = breakIn != null && breakIn.clip != null ? breakIn.clip.length : 0f;
-        if (breakLen > 0f) yield return new WaitForSeconds(Mathf.Max(0f, breakLen - breakInDoorBeforeEnd));
-        OpenBackDoor(500f);
-        StorySounds.Play("slam", doorInside + Vector3.up * 1f, 1f);
+        // The vote starts at once. Meanwhile someone works on the lock of the back door, louder and louder; only when
+        // the vote is over does the door fly open (BAM) and the burglar come in (playtest 07/12).
+        StartCoroutine(TensionMusic());
         var vote = new VoteRun { id = "inbreker" };
         StartCoroutine(Vote(vote, burglarsFast ? fastVoteSeconds : voteSeconds, burglarsFast ? "They're faster than expected." : ""));
+        yield return CrackLockUntil(() => vote.done);
+        OpenBackDoor(500f);
+        StorySounds.Play("slam", doorInside + Vector3.up * 1f, 1f);
 
         if (rob != null)
         {
@@ -2639,6 +2874,7 @@ public class HomeTogetherGame : MonoBehaviour
 
         bool closetOpen = vote.winner != "raam";
         bool windowOpen = vote.winner != "kast";
+        step = closetOpen && windowOpen ? "8c Kast of raam (Kevin kiest)" : closetOpen ? "8a Naar de kast" : "8b Naar het raam";
         if (closetOpen)
         {
             // Kastje gaat op een kier, warm lampje achter de latten. Staat het licht aan, dan klikt het ganglicht uit.
@@ -2685,6 +2921,44 @@ public class HomeTogetherGame : MonoBehaviour
         choices.Add("inbreker=" + chosen);
     }
 
+
+    /// <summary>Picking and forcing the lock at the back door: 'breakin' and 'doorlock' in turns, louder each time.</summary>
+    IEnumerator CrackLockUntil(Func<bool> done)
+    {
+        float t0 = Time.time;
+        for (int i = 0; !done(); i++)
+        {
+            float vol = Mathf.Lerp(0.35f, 1f, (Time.time - t0) / 8f);
+            var s = StorySounds.Play(i % 2 == 0 ? "doorlock" : "breakin", Floor(doorOutside, 1.1f), vol);
+            float len = s != null && s.clip != null ? s.clip.length : 1.5f;
+            float until = Time.time + len + UnityEngine.Random.Range(0.2f, 0.7f);
+            while (Time.time < until && !done()) yield return null;
+            if (done()) StorySounds.Stop(s);
+        }
+    }
+
+    [Tooltip("Volume of the tension music (HomeTogetherSounds/tension) from the break-in to the end screen.")] [Range(0f, 1f)] public float tensionVolume = 0.5f;
+    AudioSource tension;
+
+    /// <summary>Tension music (2D, loop) from the break-in until the end screen. No file = nothing happens.</summary>
+    IEnumerator TensionMusic()
+    {
+        if (tension != null || StorySounds.Get("tension") == null) yield break;
+        tension = StorySounds.Play("tension", head.position, 0f, true, head);
+        tension.spatialBlend = 0f;
+        for (float t = 0f; t < 3f && tension != null; t += Time.deltaTime) { tension.volume = tensionVolume * t / 3f; yield return null; }
+        if (tension != null) tension.volume = tensionVolume;
+    }
+
+    IEnumerator FadeOutTension(float seconds)
+    {
+        var s = tension;
+        tension = null;
+        if (s == null) yield break;
+        float v0 = s.volume;
+        for (float t = 0f; t < seconds && s != null; t += Time.deltaTime) { s.volume = v0 * (1f - t / seconds); yield return null; }
+        StorySounds.Stop(s);
+    }
 
     Coroutine robWalk;
 
@@ -3007,9 +3281,19 @@ public class HomeTogetherGame : MonoBehaviour
         Vector3 h0 = head.position;
         float eye = Mathf.Max(1.0f, h0.y - P.floorY);
         // Grond buiten: kan lager liggen dan de vloer binnen.
+        // Land on the first spot straight out from the window that has ground under it. Right under the window there
+        // can be a gap with no collider at all (07/12: the house bounds now include House5, so no snow there and the
+        // city collider has a hole): landing there put Kevin in the floor and the ground guard pinned him in place.
         Vector3 land = new Vector3(c.x, 0f, c.z) + escapeOut * 1.3f;
         float groundY = P.floorY;
-        if (Physics.Raycast(new Vector3(land.x, P.floorY + 2f, land.z), Vector3.down, out var hit, 6f, ~0, QueryTriggerInteraction.Ignore)) groundY = hit.point.y;
+        for (float d = 1.3f; d <= 8f; d += 0.25f)
+        {
+            var q = new Vector3(c.x, 0f, c.z) + escapeOut * d;
+            if (!Physics.Raycast(new Vector3(q.x, P.floorY + 2f, q.z), Vector3.down, out var hit, 6f, ~0, QueryTriggerInteraction.Ignore)) continue;
+            land = q;
+            groundY = hit.point.y;
+            break;
+        }
         Vector3 p0 = h0;
         Vector3 p1 = new Vector3(c.x, 0f, c.z) - escapeOut * 0.35f; p1.y = h0.y;               // voor het raam
         Vector3 p2 = new Vector3(c.x, 0f, c.z) + escapeOut * 0.3f; p2.y = Mathf.Min(h0.y, c.y + 0.1f) - 0.1f; // er gebukt door
@@ -3228,15 +3512,19 @@ public class HomeTogetherGame : MonoBehaviour
         step = "9a In de kast";
         StopRobWalk(); // vanaf nu stuurt deze stap de inbreker
         BeginHiding(); // vanaf nu alleen nog rondkijken, hoofd onder de plank
+        beamForcedOff = true; // flashlight off while hiding, or the burglar would see the light (BeamFollowsGaze keeps it off)
+        if (flashBeam != null) flashBeam.enabled = false;
         // Kevin staat in de kast: de deuren gaan zacht dicht tot een kier. Hij kijkt door de spleet naar de gang.
         StorySounds.Play("creak", P.closet, 0.4f, false, null, 1.6f);
-        yield return MoveClosetDoors(closetPeekGap, 1.2f);
+        StartCoroutine(MoveClosetDoors(closetPeekGap, 1.2f));
         closetLight.intensity = 0.25f; // bijna donker binnen: alleen strepen licht van buiten
         closetLight.range = 1.2f;
 
+        // Playtest 07/12: the burglar stands in front of the closet 5 s after Kevin steps in, then walks to the
+        // tree, and the joint action runs while he is there.
         Vector3 front = Floor(P.closet + closetFront * 1.1f, 0f);
-        Vector3 side = Vector3.Cross(Vector3.up, closetFront);
         AudioSource breath = null;
+        bool atTree = true;
         if (rob != null)
         {
             if (!rob.activeSelf) { rob.SetActive(true); rob.transform.position = Floor(doorInside, 0f); }
@@ -3246,17 +3534,22 @@ public class HomeTogetherGame : MonoBehaviour
                 robTorch = Story.MakeLight("Zaklamp inbreker", rob.transform.position + Vector3.up * 1.5f, LightType.Spot, Color.white, 6f, 15f, rob.transform);
                 robTorch.spotAngle = 35f;
             }
-            yield return Story.Walk(rob.transform, front + side * 1.8f, 0.8f, robAnim, 0.3f); // komt van rechts
             StartCoroutine(TorchOnCloset());
-            StartCoroutine(Footsteps("step", front + side * 1.8f, front, 3, 0.7f, 0.9f));
-            yield return Story.Walk(rob.transform, front, 0.6f, robAnim, 0.3f);
+            StartCoroutine(Footsteps("step", rob.transform.position, front, 5, 0.6f, 0.9f));
+            yield return WalkTimed(rob.transform, front, robToClosetSeconds, robAnim);
             Story.Face(rob.transform, P.closet);
             breath = StorySounds.Play("breath", rob.transform.position + Vector3.up * 1.6f, 0.8f, true, rob.transform);
+            yield return new WaitForSeconds(1.5f); // he listens at the closet for a moment
+            StorySounds.Stop(breath);
+            var stand = PresentStandSpot(out _, out _);
+            StartCoroutine(Footsteps("step", rob.transform.position, stand, 5, 0.6f, 0.7f));
+            atTree = false;
+            StartCoroutine(RunThen(Story.Walk(rob.transform, stand, 1.1f, robAnim, 0.3f), () => atTree = true));
         }
         StartCoroutine(CreakWhenMovingTooFast());
         bool result = false;
         yield return JointAction(ok => result = ok);
-        StorySounds.Stop(breath);
+        yield return WaitFor(() => atTree, 8f); // the ending moves him again: not two walks at once
         // Gelukt (held): Kevin mag eruit zoals voorheen. Anders blijft hij in de (dichte) kast zitten tot de inbreker
         // met het pakje buiten is (Step10_Ending, Renzo 02/12).
         if (result) EndHiding();
@@ -3281,15 +3574,14 @@ public class HomeTogetherGame : MonoBehaviour
         if (closetLight != null) closetLight.intensity = 0f;
         if (rob == null) yield break;
         if (!rob.activeSelf) { rob.SetActive(true); rob.transform.position = Floor(doorInside, 0f); }
-        var treeObj = Named(Names.tree, P.tree);
-        Vector3 treePos = treeObj != null ? Story.Center(treeObj) : P.tree;
-        var present = Named("present_05", treePos);
-        Vector3 grabAt = present != null ? present.transform.position : treePos;
-        Vector3 standAt = Floor(grabAt + Story.FlatDir(grabAt, rob.transform.position, P.forward) * 0.6f, 0f);
-        StartCoroutine(Footsteps("step", rob.transform.position, standAt, 6, 0.7f, 0.7f));
-        yield return Story.Walk(rob.transform, standAt, 0.9f, robAnim, 0.3f);
+        Vector3 standAt = PresentStandSpot(out var present, out var grabAt);
+        if (Story.FlatDist(rob.transform.position, standAt) > 0.3f)
+        {
+            StartCoroutine(Footsteps("step", rob.transform.position, standAt, 6, 0.7f, 0.7f));
+            yield return WalkTimed(rob.transform, standAt, 3f, robAnim);
+        }
         Story.Face(rob.transform, grabAt);
-        yield return new WaitForSeconds(1f);
+        yield return new WaitForSeconds(0.6f);
         if (present != null)
         {
             // Oppakken: geen physics meer, vast aan de inbreker op heuphoogte voor hem.
@@ -3300,11 +3592,45 @@ public class HomeTogetherGame : MonoBehaviour
             Debug.Log("[Home Together] Inbreker pakt 'present_05' en loopt naar buiten.");
         }
         else Debug.LogWarning("[Home Together] 'present_05' niet gevonden: de inbreker loopt zonder pakje naar buiten.");
-        yield return new WaitForSeconds(0.6f);
-        yield return RobLeaves(0.9f);
+        yield return new WaitForSeconds(0.4f);
+        // 7 s from the tree to the back door; the door slams as soon as he is outside.
+        if (robTorch != null) robTorch.enabled = false;
+        StartCoroutine(Footsteps("step", rob.transform.position, doorInside, 9, 0.7f, 0.7f));
+        yield return WalkTimed(rob.transform, doorInside, robTreeToDoorSeconds, robAnim);
+        yield return Story.Walk(rob.transform, Floor(doorOutside + doorOut * 0.6f, 0f), 2f, robAnim, -1f);
         CloseBackDoor();
         StorySounds.Play("slam", doorInside + Vector3.up, 0.6f);
+        rob.SetActive(false);
         yield return new WaitForSeconds(1.5f);
+    }
+
+    [Header("Kast (tijden, playtest 07/12)")]
+    [Tooltip("Seconds from stepping into the closet until the burglar stands in front of it.")] public float robToClosetSeconds = 5f;
+    [Tooltip("Seconds for the burglar from the Christmas tree to the back door (ending 'presents').")] public float robTreeToDoorSeconds = 7f;
+
+    /// <summary>Where the burglar stands to take present_05 under the tree.</summary>
+    Vector3 PresentStandSpot(out GameObject present, out Vector3 grabAt)
+    {
+        var treeObj = Named(Names.tree, P.tree);
+        Vector3 treePos = treeObj != null ? Story.Center(treeObj) : P.tree;
+        present = Named("present_05", treePos);
+        grabAt = present != null ? present.transform.position : treePos;
+        return Floor(grabAt + Story.FlatDir(grabAt, P.closet, P.forward) * 0.6f, 0f);
+    }
+
+    /// <summary>Walks a route around obstacles in about 'seconds' (faster if the route is long, never slower than 0.6 m/s).</summary>
+    IEnumerator WalkTimed(Transform who, Vector3 target, float seconds, Animator anim)
+    {
+        target = new Vector3(target.x, who.position.y, target.z);
+        List<Vector3> path = null;
+        foreach (float r in new[] { 0.3f, 0.2f, 0.12f, 0.07f })
+            if ((path = Story.FindPath(who, who.position, target, r)) != null) break;
+        if (path == null) { yield return Story.Walk(who, target, 1f, anim, -1f); yield break; }
+        float len = 0f;
+        Vector3 at = who.position;
+        foreach (var p in path) { len += Story.FlatDist(at, p); at = p; }
+        float speed = Mathf.Max(0.6f, len / Mathf.Max(0.5f, seconds));
+        yield return WalkPath(who, path, speed, anim);
     }
 
     /// <summary>De inbreker schijnt langzaam heen en weer over de kastdeuren, zolang Kevin erin zit.</summary>
@@ -3358,7 +3684,8 @@ public class HomeTogetherGame : MonoBehaviour
         float speed = 0f, sinceStep = 0f;
         bool continuous = IsLongRecording("snowstep");
         AudioSource src = continuous ? StorySounds.Play("snowstep", Floor(head.position, 0f), 0.9f, true) : null;
-        if (src != null) src.volume = 0f;
+        float vol = 0f; // own copy: StoryFocus changes src.volume every frame
+        if (src != null) src.volume = vol;
         while (step.StartsWith("9b"))
         {
             float moved = Story.FlatDist(head.position, lastPos);
@@ -3375,7 +3702,8 @@ public class HomeTogetherGame : MonoBehaviour
                 if (src != null)
                 {
                     src.transform.position = behind;
-                    src.volume = Mathf.MoveTowards(src.volume, walking ? 0.9f : 0f, dt * 4f);
+                    vol = Mathf.MoveTowards(vol, walking ? 0.9f : 0f, dt * 4f);
+                    src.volume = vol;
                 }
             }
             else if (walking)
@@ -3663,6 +3991,7 @@ public class HomeTogetherGame : MonoBehaviour
         yield return Footsteps("snowstep", from, near, urgent ? 10 : 8, urgent ? 0.3f : 0.45f, 1f);
         // Rustig, niet te luid (Renzo 02/12): gewoon een stem van iemand die 1,5 m voor hem staat.
         var voice = StorySounds.Play("police", near + Vector3.up * 1.7f, 0.75f);
+        CallSubtitles.Play(voice, policeSubtitles);
         float len = voice != null && voice.clip != null ? voice.clip.length : 3f;
         yield return new WaitForSeconds(len + 1.5f);
     }
@@ -3670,6 +3999,7 @@ public class HomeTogetherGame : MonoBehaviour
     /// <summary>Rustig afsluiten: het deuntje, alle lichten doven langzaam, dan het zwarte eindscherm met de keuzeboom.</summary>
     IEnumerator EndCredits()
     {
+        StartCoroutine(FadeOutTension(4f));
         var tune = StorySounds.Play("jingle", head.position + Vector3.up * 0.5f, 0.5f, true, head);
         var lights = new List<Light>();
         var start = new List<float>();
@@ -3692,6 +4022,7 @@ public class HomeTogetherGame : MonoBehaviour
             yield return null;
         }
         if (Online) yield return session.EndSession();
+        GameMenu.Open(); // new game or quit
     }
 
     // ---------- Eindscherm: zwart met de keuzeboom ----------
@@ -3703,7 +4034,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         { "telefoon", "The phone rings" }, { "opnemen", "Answer it" }, { "rinkelen", "Let it ring" },
         { "hond", "The dog wants in" }, { "binnen", "Let him in" }, { "buiten", "Keep him out" },
-        { "stroom", "The power goes out" }, { "kelder", "Basement" }, { "zaklamp", "Flashlight" },
+        { "stroom", "The power goes out" }, { "kelder", "Electrical room" }, { "zaklamp", "Flashlight" },
         { "inbreker", "Someone breaks in" }, { "kast", "Hide in the closet" }, { "raam", "Out the window" },
         { "samen", "All together" }, { "gelukt", "It worked" }, { "mislukt", "It failed" },
         { "einde", "Ending" }, { "held", "Hero of the street" }, { "weg", "Just in time" }, { "cadeau", "The presents are gone" },
@@ -3814,7 +4145,7 @@ public class HomeTogetherGame : MonoBehaviour
         {
             float k = Mathf.PingPong(Time.time * 1.5f, 1f);
             k *= k; // short bright flash, longer dim pause
-            if (noteGlow != null) noteGlow.intensity = Mathf.Lerp(0.1f, 2.5f, k);
+            if (noteGlow != null) noteGlow.intensity = Mathf.Lerp(0.3f, 9f, k);
             if (paper != null) paper.material.color = Color.Lerp(paperColor, Color.white, k);
             yield return null;
         }

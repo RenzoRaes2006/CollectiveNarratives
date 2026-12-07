@@ -10,7 +10,7 @@ public static class Choices
     {
         ["telefoon"] = new("The phone is ringing. What does Kevin do?", [new("opnemen", "Answer it"), new("rinkelen", "Let it ring")]),
         ["hond"] = new("Scratching at the back door. It's Marley's dog.", [new("binnen", "Let the dog in"), new("buiten", "Leave it outside")]),
-        ["stroom"] = new("The power goes out. What does Kevin do?", [new("kelder", "Go to the basement"), new("zaklamp", "Find a flashlight")]),
+        ["stroom"] = new("The power goes out. What does Kevin do?", [new("kelder", "Go to the electrical room"), new("zaklamp", "Find a flashlight")]),
         ["inbreker"] = new("The back door opens. What does Kevin do?", [new("kast", "Hide in the closet"), new("raam", "Escape through the window")]),
     };
 

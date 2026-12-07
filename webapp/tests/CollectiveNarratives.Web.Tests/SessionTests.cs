@@ -327,6 +327,26 @@ public class SessionTests
     }
 
     [Fact]
+    public async Task Subtitle_cues_carry_free_text_and_an_empty_one_clears()
+    {
+        var s = await Make.PairedSession(_time, _events);
+
+        await s.Cue("sub:<b>Marley:</b> Oh hello Kevin.");
+        await s.Cue("sub:");
+
+        Assert.Equal(["sub:<b>Marley:</b> Oh hello Kevin.", "sub:"], _events.Cues);
+    }
+
+    [Fact]
+    public async Task Subtitle_cues_that_are_too_long_are_refused()
+    {
+        var s = await Make.PairedSession(_time, _events);
+
+        await Assert.ThrowsAsync<SessionException>(() => s.Cue("sub:" + new string('a', 301)));
+        Assert.Empty(_events.Cues);
+    }
+
+    [Fact]
     public async Task Cues_after_the_end_are_ignored()
     {
         var s = await Make.PairedSession(_time, _events);

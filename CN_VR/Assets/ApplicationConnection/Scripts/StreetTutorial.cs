@@ -202,11 +202,20 @@ public class StreetTutorial : Tutorial
         if (cue != null && session != null && session.Connected && session.Session != null) StartCoroutine(session.Cue(cue));
     }
 
+    static float walkSpeed = -1f; // the rig's own speed, read once
+
     static void AllowWalking(bool on)
     {
         var origin = FindFirstObjectByType<XROrigin>();
         if (origin == null) return;
-        foreach (var m in origin.GetComponentsInChildren<ContinuousMoveProvider>(true)) m.enabled = on; // linker stick
+        // Left stick: speed 0 instead of disabling the component. Disabling it (also from Awake, before XRI is set up)
+        // left the stick dead on the Quest (07/12 APK test).
+        foreach (var m in origin.GetComponentsInChildren<ContinuousMoveProvider>(true))
+        {
+            if (walkSpeed < 0f) walkSpeed = m.moveSpeed;
+            m.enabled = true;
+            m.moveSpeed = on ? walkSpeed : 0f;
+        }
         foreach (var m in origin.GetComponentsInChildren<ConstrainedMoveProvider>(true)) m.enabled = on; // grab move
     }
 

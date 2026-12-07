@@ -577,3 +577,21 @@ body.screen {
     font-size: 2.6vw;
   }
 }
+
+/* Subtitles from the game: big, at the bottom of the player view, gone when they are gone in the headset. */
+.game-subtitle {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 4%;
+  z-index: 3;
+  margin: 0;
+  padding: 0.6vh 1.2vw;
+  border-radius: 0.6vw;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 2.6vw;
+  line-height: 1.25;
+  color: #fff;
+  text-shadow: 0 0.2vw 0.6vw rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}

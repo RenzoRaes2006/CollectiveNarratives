@@ -63,6 +63,7 @@
         <div class="card player-view" id="main-view">
           <!-- Zicht van de speler: de game stuurt een paar beelden per seconde. Zonder beeld: het titelbeeld. -->
           <img id="view-video" class="player-video" alt="What the player sees in the headset" hidden />
+          <p class="game-subtitle" id="game-subtitle" aria-live="polite" hidden></p>
           <div id="view-title">
             <div class="logo"><span class="home">Home</span><span class="together">Together</span><span class="vr">VR</span></div>
             <p class="placeholder">The player's view will appear here.</p>
@@ -438,6 +439,7 @@
       } catch {}
 
       function onCue(cue) {
+        if (cue.startsWith("sub:")) return showSubtitle(cue.slice(4));
         lines.push(...(NARRATION[cue] || []));
         if (!speaking) speakNext();
       }
@@ -464,6 +466,14 @@
         voice.play().catch(() => setTimeout(speakNext, 1500 + 60 * line[1].length));
       }
 
+      // Subtitle from the headset (same line, same moment). Only <b> from the game is kept, everything else is text.
+      function showSubtitle(text) {
+        const el = $("game-subtitle");
+        el.hidden = !text;
+        el.textContent = text;
+        el.innerHTML = el.innerHTML.replace(/&lt;(\/?)b&gt;/g, "<$1b>");
+      }
+
       function stopNarration() {
         lines.length = 0;
         voice.onended = null;
@@ -471,6 +481,7 @@
         speaking = false;
         clearTimeout(clearCaptions);
         $("captions").innerHTML = "";
+        showSubtitle("");
         stopMusic();
       }
 

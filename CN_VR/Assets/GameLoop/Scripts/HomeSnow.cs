@@ -38,6 +38,7 @@ public class HomeSnow : MonoBehaviour
         Strip("Sneeuw zuid", outMinX, outMaxX, outMinZ, inMinZ, groundY, ground);
         Strip("Sneeuw west", outMinX, inMinX, inMinZ, inMaxZ, groundY, ground);
         Strip("Sneeuw oost", inMaxX, outMaxX, inMinZ, inMaxZ, groundY, ground);
+        FillGaps(house, groundY);
 
         // Sneeuwhoopjes tegen de muren, niet voor de deuren.
         var doors = new List<Vector3>();
@@ -108,6 +109,41 @@ public class HomeSnow : MonoBehaviour
         // de vlakke witte laag zou het gebakken lantaarnlicht op de echte sneeuw afdekken.
         if (KerstSfeer.StadIsBesneeuwd) s.GetComponent<Renderer>().enabled = false;
     }
+
+    /// <summary>
+    /// The strips leave the house bounds empty, but those bounds are bigger than Kevin's house (they include the
+    /// neighbours), and between the houses the city has no ground collider (07/12: x -252..-245, z -39..-56).
+    /// The ground guard in HomeTogetherGame then stops the player like an invisible wall. Every 0.5 m cell inside
+    /// the bounds without any ground near ground level gets an invisible collider (cells in a row are merged).
+    /// </summary>
+    void FillGaps(Bounds house, float groundY)
+    {
+        const float cell = 0.5f;
+        int filled = 0;
+        for (float z = house.min.z; z < house.max.z; z += cell)
+        {
+            float runStart = float.NaN;
+            for (float x = house.min.x; x <= house.max.x + cell; x += cell)
+            {
+                bool gap = x <= house.max.x && !HasGround(new Vector3(x + cell / 2f, 0f, z + cell / 2f), groundY);
+                if (gap && float.IsNaN(runStart)) runStart = x;
+                if (!gap && !float.IsNaN(runStart))
+                {
+                    var g = new GameObject("Grond tussen de huizen");
+                    g.transform.SetParent(transform, false);
+                    g.transform.position = new Vector3((runStart + x) / 2f, groundY + 0.03f - 0.15f, z + cell / 2f);
+                    g.AddComponent<BoxCollider>().size = new Vector3(x - runStart + 0.5f, 0.3f, cell + 0.1f); // overlap: no seams at the walls
+                    filled++;
+                    runStart = float.NaN;
+                }
+            }
+        }
+        if (filled > 0) Debug.Log($"[Home Together] {filled} strook/stroken grond toegevoegd waar er geen collider onder de sneeuw lag.");
+    }
+
+    /// <summary>Any (non-trigger) collider within 1 m of ground level here? Same idea as the ground guard.</summary>
+    static bool HasGround(Vector3 p, float groundY) =>
+        Physics.Raycast(new Vector3(p.x, groundY + 1f, p.z), Vector3.down, 2f, ~0, QueryTriggerInteraction.Ignore);
 
     static Material SnowMaterial()
     {

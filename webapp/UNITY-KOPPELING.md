@@ -148,7 +148,7 @@ De game verbindt met de game key als `access_token` (querystring bij WebSockets,
 |---|---|---|
 | `telefoon` | The phone is ringing. What does Kevin do? | `opnemen` Answer it · `rinkelen` Let it ring |
 | `hond` | Scratching at the back door. It's Marley's dog. | `binnen` Let the dog in · `buiten` Leave it outside |
-| `stroom` | The power goes out. What does Kevin do? | `kelder` Go to the basement · `zaklamp` Find a flashlight |
+| `stroom` | The power goes out. What does Kevin do? | `kelder` Go to the electrical room · `zaklamp` Find a flashlight |
 | `inbreker` | The back door opens. What does Kevin do? | `kast` Hide in the closet · `raam` Escape through the window |
 
 `seconds` ≤ 0 betekent 12 (standaard). `message` is een extra regel op de telefoons, bv. "They're faster than expected."
