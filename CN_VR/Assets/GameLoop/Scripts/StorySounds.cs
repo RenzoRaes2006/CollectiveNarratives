@@ -73,9 +73,20 @@ public static class StorySounds
         s.maxDistance = 40f;
         s.dopplerLevel = 0f;
         s.playOnAwake = false;
+        go.AddComponent<StoryFocus>(); // 8D: clearer in front, duller behind (see StoryFocus)
         s.Play();
         if (!loop) Object.Destroy(go, clip.length / Mathf.Max(0.1f, pitch) + 0.25f);
         return s;
+    }
+
+    /// <summary>Volume factor for the snow sounds outside ("wind", "snowstep"); set from HomeTogetherGame.snowVolume.</summary>
+    public static float SnowVolume = 1f;
+
+    /// <summary>Voices with subtitles: they stay clear and loud enough from every direction.</summary>
+    public static bool IsVoice(string clipName)
+    {
+        string n = clipName.ToLowerInvariant();
+        return n.StartsWith("tip_") || n == "marley" || n == "voicemail" || n == "marleydoor" || n == "police" || n == "note" || n == "mum" || n == "whisper";
     }
 
     public static void Stop(AudioSource s)

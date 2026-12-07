@@ -500,9 +500,11 @@ public sealed class Session
     }
 
     // Tutorial-moment van de game. Alleen korte namen van kleine letters, cijfers en _: het scherm zoekt er een clip mee op.
+    // "sub:<text>" is a subtitle line from the game (the screen shows it as text, never as HTML); "sub:" clears it.
     public async Task Cue(string cue)
     {
-        if (cue is not { Length: > 0 and <= 32 } || !cue.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_'))
+        bool subtitle = cue is { Length: <= 304 } && cue.StartsWith("sub:", StringComparison.Ordinal);
+        if (!subtitle && (cue is not { Length: > 0 and <= 32 } || !cue.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')))
             throw new SessionException("Invalid cue.");
         lock (_lock)
         {

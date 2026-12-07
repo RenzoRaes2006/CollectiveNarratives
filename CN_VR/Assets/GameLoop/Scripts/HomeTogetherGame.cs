@@ -77,6 +77,7 @@ public class HomeTogetherGame : MonoBehaviour
     [Tooltip("Seconden voor 'inbreker' als de telefoon niet opgenomen werd.")] public int fastVoteSeconds = 8;
     [Tooltip("Seconden voor de samen-actie.")] public int togetherSeconds = 5;
     [Tooltip("Even wachten na het laden voor het verhaal start.")] public float startDelay = 2f;
+    [Tooltip("Volume factor for the snow sounds outside (wind, footsteps in the snow).")] [Range(0f, 1f)] public float snowVolume = 0.5f;
 
     [Header("Kast (verstoppen)")]
     [Tooltip("Zo ver (meter) zit Kevins hoofd onder de plank van de kast als hij zich verstopt.")] public float closetHeadUnderShelf = 0.15f;
@@ -328,6 +329,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         if (!autoStart) yield break;
         StorySounds.SetOverrides(soundOverrides);
+        StorySounds.SnowVolume = snowVolume;
         Names = objects;
         yield return null; // eerst VRDoorSetup en de XR-rig
         DesktopTestRig.Ensure(this, desktopTest);
@@ -786,7 +788,8 @@ public class HomeTogetherGame : MonoBehaviour
             var sticky = FindFirstObjectByType<StickyNote>(FindObjectsInactive.Include);
             note = sticky != null ? sticky.gameObject : null;
         }
-        noteGlow = Story.MakeLight("Gloed briefje", P.note + Story.FlatDir(P.note, P.start, Vector3.zero) * 0.25f, LightType.Point, new Color(1f, 0.9f, 0.4f), 0f, 1.2f, transform);
+        noteGlow = Story.MakeLight("Gloed briefje", P.note + Story.FlatDir(P.note, P.start, Vector3.zero) * 0.25f, LightType.Point, new Color(1f, 0.9f, 0.4f), 0f, 3f, transform);
+        noteGlow.renderMode = LightRenderMode.ForcePixel;
         if (note == null)
         {
             Debug.LogWarning("[Home Together] Geen StickyNote gevonden: Kevin 'leest' het briefje door ernaar te kijken op Story_Briefje.");
@@ -816,7 +819,7 @@ public class HomeTogetherGame : MonoBehaviour
     public float noteReadSecondsWithoutVoice = 6f;
 
     [Tooltip("Tekst op de post-it op de koelkast (Engels, zoals de opname 'note').")]
-    [TextArea(2, 5)] public string noteText = "Kevin,\nDon't forget to lock all doors\nMom x";
+    [TextArea(2, 5)] public string noteText = "Kevin,\nDon't forget to lock all doors\nx Mom";
 
     /// <summary>
     /// Kevin leest het briefje: het komt groot voor zijn ogen, mama's stem leest het voor (geluid "note"), Kevin kan even
@@ -837,7 +840,7 @@ public class HomeTogetherGame : MonoBehaviour
 
         var clip = StorySounds.Get("note");
         bool hasVoice = Resources.Load<AudioClip>("HomeTogetherSounds/note") != null;
-        if (hasVoice) StorySounds.Play("note", head.position + head.forward * 0.3f, 1f, false, head);
+        if (hasVoice) CallSubtitles.Play(StorySounds.Play("note", head.position + head.forward * 0.3f, 1f, false, head), noteSubtitles);
         float until = Time.time + (hasVoice && clip != null ? clip.length + 0.6f : noteReadSecondsWithoutVoice);
         while (Time.time < until && !Skip()) yield return null;
 
@@ -924,6 +927,21 @@ public class HomeTogetherGame : MonoBehaviour
     public CallSubtitles.Line[] marleyDoorSubtitles =
     {
         new CallSubtitles.Line(0f, 4f, "<b>Marley:</b> Hold on a minute darling, I'm almost there!"),
+    };
+    public CallSubtitles.Line[] whisperSubtitles =
+    {
+        new CallSubtitles.Line(0f, 2.3f, "<b>Burglar:</b> I don't think anyone is home."),
+    };
+    public CallSubtitles.Line[] noteSubtitles =
+    {
+        new CallSubtitles.Line(0f, 2.6f, "<b>Mom:</b> Kevin, don't forget to lock all doors."),
+        new CallSubtitles.Line(2.6f, 4.1f, "<b>Mom:</b> x Mom"),
+    };
+    // Timed on police.mp3 (8.7 s): the pause between the two sentences is at about 3.5-3.9 s.
+    public CallSubtitles.Line[] policeSubtitles =
+    {
+        new CallSubtitles.Line(0f, 3.7f, "<b>Police:</b> Kevin, this is the police. Everything is alright now."),
+        new CallSubtitles.Line(3.7f, 8.7f, "<b>Police:</b> The burglar is gone and you are safe. You can come inside now."),
     };
     [Tooltip("Hint als Kevin de hoorn vasthoudt maar niet aan zijn oor brengt.")]
     public string receiverEarHint = "Hold the receiver to your ear";
@@ -1685,6 +1703,7 @@ public class HomeTogetherGame : MonoBehaviour
     IEnumerator Step1_HomeAlone()
     {
         step = "1 Alleen thuis";
+        StartCoroutine(FlashNote()); // the note blinks from the start of step 1 until Kevin reads it
         yield return WaitFor(() => false, 15f);
         Vector3 a = P.street - P.right * 20f, b = P.street;
         var engine = StorySounds.Play("engine", a, 0.9f, true);
@@ -1703,7 +1722,6 @@ public class HomeTogetherGame : MonoBehaviour
         beam.enabled = false;
         yield return new WaitForSeconds(0.8f);
         StorySounds.Play("slam", P.street, 0.7f, false, null, 1.3f); // portier
-        StartCoroutine(FlashNote());
     }
 
     // 2. Het briefje: de keuken lokt (gloed, gezoem, magneetje). Kerstbal rolt naar de telefoon.
@@ -1789,7 +1807,7 @@ public class HomeTogetherGame : MonoBehaviour
             yield return WaitFor(() => Near(P.phone, 1.2f));
             StopRinging();
             yield return new WaitForSeconds(1.2f);
-            StorySounds.Play("whisper", doorOutside + Vector3.up * 1.6f, 0.9f);
+            CallSubtitles.Play(StorySounds.Play("whisper", doorOutside + Vector3.up * 1.6f, 0.9f), whisperSubtitles);
             burglarsFast = true;
         }
         else
@@ -3360,7 +3378,8 @@ public class HomeTogetherGame : MonoBehaviour
         float speed = 0f, sinceStep = 0f;
         bool continuous = IsLongRecording("snowstep");
         AudioSource src = continuous ? StorySounds.Play("snowstep", Floor(head.position, 0f), 0.9f, true) : null;
-        if (src != null) src.volume = 0f;
+        float vol = 0f; // own copy: StoryFocus changes src.volume every frame
+        if (src != null) src.volume = vol;
         while (step.StartsWith("9b"))
         {
             float moved = Story.FlatDist(head.position, lastPos);
@@ -3377,7 +3396,8 @@ public class HomeTogetherGame : MonoBehaviour
                 if (src != null)
                 {
                     src.transform.position = behind;
-                    src.volume = Mathf.MoveTowards(src.volume, walking ? 0.9f : 0f, dt * 4f);
+                    vol = Mathf.MoveTowards(vol, walking ? 0.9f : 0f, dt * 4f);
+                    src.volume = vol;
                 }
             }
             else if (walking)
@@ -3665,6 +3685,7 @@ public class HomeTogetherGame : MonoBehaviour
         yield return Footsteps("snowstep", from, near, urgent ? 10 : 8, urgent ? 0.3f : 0.45f, 1f);
         // Rustig, niet te luid (Renzo 02/12): gewoon een stem van iemand die 1,5 m voor hem staat.
         var voice = StorySounds.Play("police", near + Vector3.up * 1.7f, 0.75f);
+        CallSubtitles.Play(voice, policeSubtitles);
         float len = voice != null && voice.clip != null ? voice.clip.length : 3f;
         yield return new WaitForSeconds(len + 1.5f);
     }
@@ -3706,7 +3727,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         { "telefoon", "The phone rings" }, { "opnemen", "Answer it" }, { "rinkelen", "Let it ring" },
         { "hond", "The dog wants in" }, { "binnen", "Let him in" }, { "buiten", "Keep him out" },
-        { "stroom", "The power goes out" }, { "kelder", "Basement" }, { "zaklamp", "Flashlight" },
+        { "stroom", "The power goes out" }, { "kelder", "Electrical room" }, { "zaklamp", "Flashlight" },
         { "inbreker", "Someone breaks in" }, { "kast", "Hide in the closet" }, { "raam", "Out the window" },
         { "samen", "All together" }, { "gelukt", "It worked" }, { "mislukt", "It failed" },
         { "einde", "Ending" }, { "held", "Hero of the street" }, { "weg", "Just in time" }, { "cadeau", "The presents are gone" },
@@ -3817,7 +3838,7 @@ public class HomeTogetherGame : MonoBehaviour
         {
             float k = Mathf.PingPong(Time.time * 1.5f, 1f);
             k *= k; // short bright flash, longer dim pause
-            if (noteGlow != null) noteGlow.intensity = Mathf.Lerp(0.1f, 2.5f, k);
+            if (noteGlow != null) noteGlow.intensity = Mathf.Lerp(0.3f, 9f, k);
             if (paper != null) paper.material.color = Color.Lerp(paperColor, Color.white, k);
             yield return null;
         }

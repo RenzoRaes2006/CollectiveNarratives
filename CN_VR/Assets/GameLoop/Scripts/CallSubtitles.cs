@@ -67,6 +67,7 @@ public class CallSubtitles : MonoBehaviour
         if (instance.running != null) instance.StopCoroutine(instance.running);
         instance.running = null;
         instance.targetAlpha = 0f;
+        instance.SendToScreen(null);
     }
 
     IEnumerator Run(AudioSource source, Line[] lines)
@@ -100,10 +101,28 @@ public class CallSubtitles : MonoBehaviour
                 targetAlpha = 1f;
             }
             else targetAlpha = 0f;
+            SendToScreen(text);
             yield return null;
         }
         targetAlpha = 0f;
+        SendToScreen(null);
         running = null;
+    }
+
+    /// <summary>True while subtitles or a hint are on screen.</summary>
+    public static bool Busy => instance != null && instance.running != null;
+
+    string sent = "";
+    SessionClient session;
+
+    /// <summary>The big screen shows the same line ("sub:&lt;text&gt;"), and clears it ("sub:") when it disappears here.</summary>
+    void SendToScreen(string text)
+    {
+        text ??= "";
+        if (text == sent) return;
+        sent = text;
+        if (session == null) session = FindFirstObjectByType<SessionClient>();
+        if (session != null && session.Connected && !string.IsNullOrEmpty(session.Code)) session.StartCoroutine(session.Cue("sub:" + text));
     }
 
     void LateUpdate()
