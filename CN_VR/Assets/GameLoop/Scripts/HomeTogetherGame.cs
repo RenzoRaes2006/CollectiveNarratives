@@ -3038,6 +3038,8 @@ public class HomeTogetherGame : MonoBehaviour
         step = "9a In de kast";
         StopRobWalk(); // vanaf nu stuurt deze stap de inbreker
         BeginHiding(); // vanaf nu alleen nog rondkijken, hoofd onder de plank
+        beamForcedOff = true; // flashlight off while hiding, or the burglar would see the light (BeamFollowsGaze keeps it off)
+        if (flashBeam != null) flashBeam.enabled = false;
         // Kevin staat in de kast: de deuren gaan zacht dicht tot een kier. Hij kijkt door de spleet naar de gang.
         StorySounds.Play("creak", P.closet, 0.4f, false, null, 1.6f);
         yield return MoveClosetDoors(closetPeekGap, 1.2f);
@@ -3502,6 +3504,7 @@ public class HomeTogetherGame : MonoBehaviour
             yield return null;
         }
         if (Online) yield return session.EndSession();
+        GameMenu.Open(); // new game or quit
     }
 
     // ---------- Eindscherm: zwart met de keuzeboom ----------
