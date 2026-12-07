@@ -462,3 +462,10 @@ a {
   line-height: 1.5;
   text-align: left;
 }
+
+/* Startpagina: link voor de projectorlaptop, onderaan zodat gsm-spelers er overheen kijken. */
+.screen-link {
+  margin-top: auto;
+  text-align: center;
+  font-size: 0.8rem;
+}
