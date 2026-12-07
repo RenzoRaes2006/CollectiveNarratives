@@ -43,6 +43,7 @@ public class StoryFocus : MonoBehaviour
             // 1 = straight ahead, 0 = straight behind; very close sounds (in your hand, at your ear) count as in front
             front = to.sqrMagnitude < 0.25f ? 1f : 0.5f + 0.5f * Vector3.Dot(head.forward, to.normalized);
         }
+        if (src.spatialBlend <= 0.5f) { lowPass.cutoffFrequency = 22000f; applied = Mathf.Clamp01(baseVolume * extra); src.volume = applied; return; } // 2D: music
         float gain = voice ? Mathf.Lerp(0.9f, 1.05f, front) : Mathf.Lerp(0.65f, 1.15f, front);
         lowPass.cutoffFrequency = voice ? Mathf.Lerp(9000f, 22000f, front) : Mathf.Lerp(1800f, 22000f, front * front);
         applied = Mathf.Clamp01(baseVolume * gain * extra);

@@ -70142,6 +70142,7 @@ MonoBehaviour:
   fastVoteSeconds: 8
   togetherSeconds: 5
   startDelay: 2
+  snowVolume: 0.5
   closetHeadUnderShelf: 0.15
   closetHeadDrop: 0.3
   closetLean: 0.12
@@ -70151,7 +70152,6 @@ MonoBehaviour:
   fuseKnobDrop: 0.05
   burglarInSpeed: 0.55
   robStopAt: Door_3B (1)
-  breakInDoorBeforeEnd: 0.3
   endScreenDistance: 2.5
   endScreenSeconds: 30
   backDoorOpenAngle: 95
@@ -70171,11 +70171,106 @@ MonoBehaviour:
 
     Don''t forget to lock all doors
 
-    Mom x'
+    x Mom'
+  receiverEarDistance: 0.35
+  receiverEarSeconds: 0.3
+  marleyCallSubtitles:
+  - start: 0
+    end: 1.45
+    text: <b>Marley:</b> Oh hello Kevin.
+  - start: 1.45
+    end: 3.7
+    text: <b>Marley:</b> I am glad you picked up the phone.
+  - start: 3.7
+    end: 6.3
+    text: <b>Marley:</b> I saw a van stopping next to your house.
+  - start: 6.3
+    end: 9.8
+    text: <b>Marley:</b> If something happens, you know you can come to me.
+  voicemailSubtitles:
+  - start: 0.5
+    end: 2.6
+    text: <b>Marley:</b> I saw a van stopping next to your house.
+  - start: 2.6
+    end: 8.4
+    text: <b>Marley:</b> If something happens, you know you can come to me.
+  marleyDoorSubtitles:
+  - start: 0
+    end: 4
+    text: <b>Marley:</b> Hold on a minute darling, I'm almost there!
+  whisperSubtitles:
+  - start: 0
+    end: 2.3
+    text: <b>Burglar:</b> I don't think anyone is home.
+  noteSubtitles:
+  - start: 0
+    end: 2.6
+    text: <b>Mom:</b> Kevin, don't forget to lock all doors.
+  - start: 2.6
+    end: 4.1
+    text: <b>Mom:</b> x Mom
+  policeSubtitles:
+  - start: 0
+    end: 3.7
+    text: <b>Police:</b> Kevin, this is the police. Everything is alright now.
+  - start: 3.7
+    end: 8.7
+    text: <b>Police:</b> The burglar is gone and you are safe. You can come inside
+      now.
+  receiverEarHint: Hold the receiver to your ear
+  tipAfterSeconds: 60
+  tips:
+  - step: 0
+    sound: tip_0
+    text: <b>Kevin:</b> The dog wants to go out. Maybe I should open the back door
+      for him.
+  - step: 2
+    sound: tip_2
+    text: <b>Kevin:</b> Something is blinking in the kitchen. I should go and take
+      a look.
+  - step: 3 De telefoon (
+    sound: tip_3a
+    text: <b>Kevin:</b> Mom left me a note on the fridge. Maybe I should read it.
+  - step: 3 De telefoon rinkelt
+    sound: tip_3b
+    text: <b>Kevin:</b> Maybe I should answer the phone.
+  - step: 5
+    sound: tip_5
+    text: <b>Kevin:</b> The dog is back at the door. I should go and check on him.
+  - step: '7 '
+    sound: tip_7
+    text: <b>Kevin:</b> It's so dark. I could fix the power, or find the flashlight
+      in the kitchen.
+  - step: 7a
+    sound: tip_7a
+    text: <b>Kevin:</b> There's light in the electrical room. Maybe I can fix the
+      power there.
+  - step: 7b
+    sound: tip_7b
+    text: <b>Kevin:</b> I need some light. I think the flashlight is in the kitchen.
+  - step: 8a
+    sound: tip_8a
+    text: <b>Kevin:</b> Someone is in the house! I have to hide in the closet.
+  - step: 8b
+    sound: tip_8b
+    text: <b>Kevin:</b> Someone is in the house! I have to get out through the window.
+  - step: 8c
+    sound: tip_8c
+    text: <b>Kevin:</b> Someone is in the house! I have to hide, or get out through
+      the window.
+  - step: 9b
+    sound: tip_9b
+    text: <b>Kevin:</b> Marley's lights are on. I should ring her doorbell.
+  - step: '10 Einde: cadeau'
+    sound: tip_10
+    text: <b>Kevin:</b> The tree lights are back on. Is something waiting for me
+      by the tree?
   robRouteStart: hedge_with_base (120)
   robRouteSpeed: 0.7
+  phoneWindow: Window_1B (7)
   flashBeamIntensity: 7
-  closetPeekGap: 0.12
+  tensionVolume: 0.5
+  closetPeekGap: 0.28
   closetDoorOpenAngle: 100
   escapeWindowPath: Window_1B (8)/Exterior_Window_GlassB
   climbOutSeconds: 2.5
@@ -70184,6 +70279,8 @@ MonoBehaviour:
   marleyDoorName: 
   marleyBellName: doorbell
   marleyDoorTimeout: 90
+  robToClosetSeconds: 5
+  robTreeToDoorSeconds: 7
 --- !u!4 &2085431935
 Transform:
   m_ObjectHideFlags: 0
