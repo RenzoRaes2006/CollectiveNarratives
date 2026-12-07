@@ -3281,9 +3281,19 @@ public class HomeTogetherGame : MonoBehaviour
         Vector3 h0 = head.position;
         float eye = Mathf.Max(1.0f, h0.y - P.floorY);
         // Grond buiten: kan lager liggen dan de vloer binnen.
+        // Land on the first spot straight out from the window that has ground under it. Right under the window there
+        // can be a gap with no collider at all (07/12: the house bounds now include House5, so no snow there and the
+        // city collider has a hole): landing there put Kevin in the floor and the ground guard pinned him in place.
         Vector3 land = new Vector3(c.x, 0f, c.z) + escapeOut * 1.3f;
         float groundY = P.floorY;
-        if (Physics.Raycast(new Vector3(land.x, P.floorY + 2f, land.z), Vector3.down, out var hit, 6f, ~0, QueryTriggerInteraction.Ignore)) groundY = hit.point.y;
+        for (float d = 1.3f; d <= 8f; d += 0.25f)
+        {
+            var q = new Vector3(c.x, 0f, c.z) + escapeOut * d;
+            if (!Physics.Raycast(new Vector3(q.x, P.floorY + 2f, q.z), Vector3.down, out var hit, 6f, ~0, QueryTriggerInteraction.Ignore)) continue;
+            land = q;
+            groundY = hit.point.y;
+            break;
+        }
         Vector3 p0 = h0;
         Vector3 p1 = new Vector3(c.x, 0f, c.z) - escapeOut * 0.35f; p1.y = h0.y;               // voor het raam
         Vector3 p2 = new Vector3(c.x, 0f, c.z) + escapeOut * 0.3f; p2.y = Mathf.Min(h0.y, c.y + 0.1f) - 0.1f; // er gebukt door
