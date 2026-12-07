@@ -70218,7 +70218,7 @@ MonoBehaviour:
     text: <b>Police:</b> The burglar is gone and you are safe. You can come inside
       now.
   receiverEarHint: Hold the receiver to your ear
-  tipAfterSeconds: 60
+  tipAfterSeconds: 30
   tips:
   - step: 0
     sound: tip_0

@@ -1534,7 +1534,7 @@ public class HomeTogetherGame : MonoBehaviour
     }
 
     [Header("Tips (Kevin talks to himself when he is stuck)")]
-    [Tooltip("Seconds in the same step before Kevin says his tip (once per step, never during a vote).")] public float tipAfterSeconds = 60f;
+    [Tooltip("Seconds in the same step before Kevin says his tip (once per step, never during a vote).")] public float tipAfterSeconds = 30f;
     public Tip[] tips =
     {
         new Tip("0", "tip_0", "<b>Kevin:</b> The dog wants to go out. Maybe I should open the back door for him."),
