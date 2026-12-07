@@ -150,7 +150,7 @@ public static class TutorialSceneBuilder
         if (controller == null) { Debug.LogWarning("[Tutorial] " + controllerName + " niet gevonden in de rig."); return null; }
         var go = new GameObject("GRIP-aanduiding");
         go.transform.SetParent(controller, false);
-        go.transform.localPosition = new Vector3(-side * 0.02f, -0.03f, -0.07f); // binnenkant handvat, onder de middelvinger (getest in de bril)
+        go.transform.localPosition = new Vector3(-side * 0.015f, -0.015f, -0.06f); // inner side of the handle, under the middle finger (raised after the 07/12 APK test: it sat too low)
         var hint = go.AddComponent<GripHint>();
         hint.labelOffset = new Vector3(-side * 0.07f, 0.02f, 0f);
         return hint;

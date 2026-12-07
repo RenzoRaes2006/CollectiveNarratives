@@ -35,7 +35,7 @@ public class GripHint : MonoBehaviour
         Destroy(s.GetComponent<Collider>()); // de straal mag er niet op botsen
         s.transform.SetParent(transform, false);
         s.transform.localScale = Vector3.one * 0.03f;
-        s.GetComponent<Renderer>().material.color = color;
+        Story.Paint(s, color); // URP material: the default primitive material is pink in a build
         sphere = s.transform;
 
         var go = new GameObject("Grip-label", typeof(Canvas), typeof(CanvasScaler));

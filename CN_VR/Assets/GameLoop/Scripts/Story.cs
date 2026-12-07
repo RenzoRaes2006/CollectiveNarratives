@@ -205,12 +205,15 @@ public static class Story
         return go;
     }
 
+    static Shader lit;
+
     public static void Paint(GameObject go, Color color)
     {
         var r = go.GetComponent<Renderer>();
         if (r == null) return;
-        // standaardmateriaal van de render pipeline (in de Editor buiten Play een eigen kopie, zonder lek-waarschuwing)
-        var m = Application.isPlaying ? r.material : (r.sharedMaterial = new Material(r.sharedMaterial));
+        // In a player build CreatePrimitive gets the built-in Default-Material (Standard shader), which is pink under URP.
+        if (lit == null) lit = Shader.Find("Universal Render Pipeline/Lit");
+        var m = r.sharedMaterial = new Material(Application.isPlaying && lit != null ? lit : r.sharedMaterial.shader);
         m.color = color;
         if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
     }
