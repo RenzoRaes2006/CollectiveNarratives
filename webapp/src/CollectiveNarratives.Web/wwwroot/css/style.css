@@ -16,6 +16,11 @@
   --title-font: "Alfa Slab One", "Rockwell Extra Bold", Georgia, serif;
 }
 
+/* Basis 20px op de gsm, tot 28px op een breed scherm: alle rem-maten (ook kolom en codevakjes) schalen mee. */
+html {
+  font-size: clamp(20px, 14px + 0.7vw, 28px);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -122,7 +127,7 @@ body {
 main {
   position: relative;
   z-index: 1;
-  max-width: 480px;
+  max-width: 24rem;
   margin: 0 auto;
   padding: 40px 16px 24px;
   display: flex;
@@ -400,7 +405,7 @@ ul li::before {
   justify-content: center;
   width: 0;
   flex: 1 1 0;
-  max-width: 56px;
+  max-width: 2.8rem;
   aspect-ratio: 3 / 4;
   border-radius: 12px;
   border: 2px solid var(--panel-border);

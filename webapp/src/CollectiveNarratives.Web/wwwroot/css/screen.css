@@ -1,5 +1,10 @@
 /* Groot scherm (projector, 16:9). Bouwt verder op style.css. Maten in vw/vh, zodat het op elke resolutie klopt. */
 
+/* De grotere basis uit style.css geldt alleen voor de telefoonpagina's. */
+html {
+  font-size: 100%;
+}
+
 body.screen {
   overflow: hidden;
   font-size: clamp(14px, 1.25vw, 32px);
