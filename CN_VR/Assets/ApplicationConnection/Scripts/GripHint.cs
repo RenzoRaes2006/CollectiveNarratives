@@ -9,6 +9,9 @@ public class GripHint : MonoBehaviour
     public Color color = new Color(1f, 0.85f, 0.1f);
     [Tooltip("Kant waar het label staat, in lokale ruimte van de controller (links: -x, rechts: +x)")]
     public Vector3 labelOffset = new Vector3(0.06f, 0.02f, 0f);
+    public string text = "GRIP";
+    [Tooltip("Diameter of the ball in metres")]
+    public float size = 0.03f;
 
     Transform sphere, label;
     bool visible;
@@ -34,7 +37,7 @@ public class GripHint : MonoBehaviour
         s.name = "Grip-bol";
         Destroy(s.GetComponent<Collider>()); // de straal mag er niet op botsen
         s.transform.SetParent(transform, false);
-        s.transform.localScale = Vector3.one * 0.03f;
+        s.transform.localScale = Vector3.one * size;
         Story.Paint(s, color); // URP material: the default primitive material is pink in a build
         sphere = s.transform;
 
@@ -56,13 +59,16 @@ public class GripHint : MonoBehaviour
         var t = new GameObject("Tekst", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
         t.transform.SetParent(go.transform, false);
         t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        t.text = "GRIP";
+        t.text = text;
         t.fontSize = 56;
         t.fontStyle = FontStyle.Bold;
         t.alignment = TextAnchor.MiddleCenter;
         t.color = Color.black;
         t.raycastTarget = false;
         t.rectTransform.sizeDelta = new Vector2(200, 80);
+        // Wider label for longer words (e.g. "NEW GAME" in the menu).
+        float width = Mathf.Max(200f, t.preferredWidth + 40f);
+        rt.sizeDelta = bg.rectTransform.sizeDelta = t.rectTransform.sizeDelta = new Vector2(width, 80);
         label = go.transform;
     }
 
@@ -70,7 +76,7 @@ public class GripHint : MonoBehaviour
     {
         if (!visible) return;
         float pulse = 1f + 0.35f * Mathf.Sin(Time.unscaledTime * 8f);
-        sphere.localScale = Vector3.one * (0.03f * pulse);
+        sphere.localScale = Vector3.one * (size * pulse);
         var cam = Camera.main;
         if (cam != null) label.rotation = Quaternion.LookRotation(label.position - cam.transform.position, cam.transform.up);
     }

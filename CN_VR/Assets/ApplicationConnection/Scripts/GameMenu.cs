@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.Generic;
+using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -6,9 +8,10 @@ using UnityEngine.UI;
 
 // In-game menu, in every scene (made at startup, survives scene loads).
 // Menu button on the left controller (Editor: M) opens or closes it. While open:
-//   A / X (Editor: Enter)      = new game: end the session and load the first scene again (tutorial, new code)
-//   B / Y (Editor: Backspace)  = quit the app
+//   lower buttons A / X (Editor: Enter) = new game: end the session and load the first scene again (tutorial, new code)
+//   upper buttons B / Y (Editor: Backspace) = quit the app
 // HomeTogetherGame opens it by itself after the end screen.
+// The buttons light up on the controllers themselves (green = new game, red = quit), for people new to VR.
 // The panel sits on the caption layer: the player sees it, the audience on the big screen does not.
 public class GameMenu : MonoBehaviour
 {
@@ -61,6 +64,7 @@ public class GameMenu : MonoBehaviour
     {
         open = on;
         panel.SetActive(on);
+        ShowMarkers(on);
         if (on) PlaceInFront(true);
     }
 
@@ -115,50 +119,139 @@ public class GameMenu : MonoBehaviour
 
     // ---------- Panel ----------
 
-    Text body;
-    const string Options =
-#if UNITY_EDITOR
-        "A / X  (Enter)      New game\nB / Y  (Backspace)  Quit\n\nMenu button (M) = close";
-#else
-        "A / X   New game\nB / Y   Quit\n\nMenu button = close";
-#endif
+    static readonly Color NewGameColor = new Color(0.25f, 0.85f, 0.35f);
+    static readonly Color QuitColor = new Color(0.95f, 0.3f, 0.25f);
 
-    void SetText(string text) => body.text = text ?? Options;
+    Text status;
+    GameObject rows;
+    Font font;
+    Sprite dot;
+
+    const string Footer = "Menu button = close";
+
+    // null = the normal menu; otherwise only this message (e.g. while a new game loads).
+    void SetText(string text)
+    {
+        rows.SetActive(text == null);
+        status.text = text ?? Footer;
+    }
 
     void BuildPanel()
     {
-        var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        dot = MakeDot();
         panel = new GameObject("Menu panel", typeof(Canvas));
         panel.transform.SetParent(transform, false);
-        panel.layer = PlayerViewStreamer.CaptionLayer;
         var canvas = panel.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.WorldSpace;
-        canvas.sortingOrder = 900;
+        canvas.sortingOrder = short.MaxValue; // above the tutorial sign and captions
         var rt = (RectTransform)panel.transform;
-        rt.sizeDelta = new Vector2(600, 360);
-        rt.localScale = Vector3.one * 0.001f; // 60 x 36 cm
+        rt.sizeDelta = new Vector2(600, 440);
+        rt.localScale = Vector3.one * 0.001f; // 60 x 44 cm
 
-        var bg = new GameObject("Background", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-        bg.transform.SetParent(panel.transform, false);
-        bg.rectTransform.sizeDelta = rt.sizeDelta;
-        bg.color = new Color(0f, 0f, 0f, 0.85f);
-        bg.raycastTarget = false;
-
-        Label(font, "Home Together", 56, new Vector2(0, 120), FontStyle.Bold);
-        body = Label(font, Options, 34, new Vector2(0, -40), FontStyle.Normal);
-        foreach (Transform t in panel.transform) t.gameObject.layer = panel.layer;
+        var bg = Box(panel.transform, Vector2.zero, rt.sizeDelta, Color.black);
+        // Opaque material: it writes depth, so the tutorial sign or captions behind it cannot shine through.
+        var lit = Shader.Find("Universal Render Pipeline/Lit");
+        if (lit != null)
+        {
+            bg.material = new Material(lit);
+            bg.material.SetColor("_BaseColor", Color.black);
+            bg.material.SetFloat("_Smoothness", 0f);
+        }
+        Label(panel.transform, "Home Together", 56, new Vector2(0, 170), new Vector2(560, 80), TextAnchor.MiddleCenter, FontStyle.Bold);
+        rows = new GameObject("Rows", typeof(RectTransform));
+        rows.transform.SetParent(panel.transform, false);
+        Label(rows.transform, "Press a glowing button\non your controller", 30, new Vector2(0, 85), new Vector2(560, 80), TextAnchor.MiddleCenter, FontStyle.Normal);
+        Row("New game", -10f, NewGameColor);
+        Row("Quit", -100f, QuitColor);
+        status = Label(panel.transform, Footer, 22, new Vector2(0, -185), new Vector2(560, 60), TextAnchor.MiddleCenter, FontStyle.Normal);
+        status.color = new Color(0.75f, 0.75f, 0.78f);
+        foreach (var t in panel.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = PlayerViewStreamer.CaptionLayer;
     }
 
-    Text Label(Font font, string text, int size, Vector2 pos, FontStyle style)
+    void Row(string text, float y, Color color)
+    {
+        Box(rows.transform, new Vector2(-130, y), new Vector2(60, 60), color).sprite = dot;
+        Label(rows.transform, text, 48, new Vector2(80, y), new Vector2(300, 80), TextAnchor.MiddleLeft, FontStyle.Bold);
+    }
+
+    // ---------- Glowing buttons on the controllers ----------
+
+    readonly List<GripHint> markers = new List<GripHint>();
+
+    // Made fresh each time: a new scene brings a new rig.
+    void ShowMarkers(bool on)
+    {
+        foreach (var m in markers) if (m != null) Destroy(m.gameObject);
+        markers.Clear();
+        if (!on) return;
+        var origin = FindFirstObjectByType<XROrigin>();
+        if (origin == null) return;
+        foreach (var c in origin.GetComponentsInChildren<Transform>(true))
+        {
+            float side = c.name == "Left Controller" ? -1f : c.name == "Right Controller" ? 1f : 0f;
+            if (side == 0f) continue;
+            Marker(c, "Button_A", "NEW GAME", NewGameColor, side, -0.015f); // A on the right, X on the left
+            Marker(c, "Button_B", "QUIT", QuitColor, side, 0.045f);         // B on the right, Y on the left
+        }
+    }
+
+    void Marker(Transform controller, string button, string text, Color color, float side, float up)
+    {
+        Renderer part = null;
+        foreach (var r in controller.GetComponentsInChildren<Renderer>(true)) if (r.name == button) { part = r; break; }
+        if (part == null) return;
+        var go = new GameObject(text + " button");
+        go.SetActive(false); // set the fields before GripHint builds itself
+        go.transform.SetParent(controller, false);
+        go.transform.position = part.bounds.size != Vector3.zero ? part.bounds.center : part.transform.position;
+        var hint = go.AddComponent<GripHint>();
+        hint.text = text;
+        hint.color = color;
+        hint.size = 0.016f; // the buttons are only 1.5 cm apart
+        hint.labelOffset = new Vector3(side * (0.04f + 0.009f * text.Length), up, 0f); // outside the controller, longer words further out
+        go.SetActive(true);
+        hint.SetVisible(true);
+        foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = PlayerViewStreamer.CaptionLayer;
+        markers.Add(hint);
+    }
+
+    // Round sprite made in code: the built-in UI knob sprite is editor-only.
+    static Sprite MakeDot()
+    {
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(n / 2f, n / 2f));
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(n / 2f - d)));
+            }
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
+    }
+
+    static Image Box(Transform parent, Vector2 pos, Vector2 size, Color color)
+    {
+        var img = new GameObject("Box", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        img.transform.SetParent(parent, false);
+        img.rectTransform.anchoredPosition = pos;
+        img.rectTransform.sizeDelta = size;
+        img.color = color;
+        img.raycastTarget = false;
+        return img;
+    }
+
+    Text Label(Transform parent, string text, int size, Vector2 pos, Vector2 box, TextAnchor align, FontStyle style)
     {
         var t = new GameObject("Text", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-        t.transform.SetParent(panel.transform, false);
-        t.rectTransform.sizeDelta = new Vector2(560, 220);
+        t.transform.SetParent(parent, false);
+        t.rectTransform.sizeDelta = box;
         t.rectTransform.anchoredPosition = pos;
         t.font = font;
         t.fontSize = size;
         t.fontStyle = style;
-        t.alignment = TextAnchor.MiddleCenter;
+        t.alignment = align;
         t.color = Color.white;
         t.text = text;
         t.raycastTarget = false;
