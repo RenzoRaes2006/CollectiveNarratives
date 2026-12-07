@@ -398,9 +398,11 @@ public class HomeTogetherGame : MonoBehaviour
     {
         float floorY = originT.position.y;
         float top = headPos.y - 0.1f;
-        float bottom = floorY + 0.35f; // boven drempels en traptreden; banken en tafels blokkeren wel
+        // Only neck to chest under the head, thin: leaning over a table or around a corner is allowed (07/12 APK test),
+        // walking with your head into a wall or closed door is not.
+        float bottom = Mathf.Max(floorY + 0.35f, headPos.y - 0.5f);
         if (top <= bottom + 0.05f) return false;
-        const float r = 0.2f;
+        const float r = 0.1f;
         var p1 = new Vector3(headPos.x, bottom + r, headPos.z);
         var p2 = new Vector3(headPos.x, Mathf.Max(top - r, bottom + r), headPos.z);
         int n = Physics.OverlapCapsuleNonAlloc(p1, p2, r, wallHits, ~0, QueryTriggerInteraction.Ignore);
@@ -793,6 +795,9 @@ public class HomeTogetherGame : MonoBehaviour
         // Dezelfde tekst als de opname (Engels).
         var stickyNote = note.GetComponent<StickyNote>();
         if (stickyNote != null && !string.IsNullOrWhiteSpace(noteText)) stickyNote.Text = noteText;
+        // Text hidden on the fridge, so players have to grab the note to read it (ReadNote shows it again afterwards).
+        var noteLabel = note.GetComponentInChildren<TMPro.TextMeshPro>();
+        if (noteLabel != null) noteLabel.GetComponent<Renderer>().enabled = false;
         noteGrab = Story.AddInteractable<XRGrabInteractable>(note);
         noteGrab.throwOnDetach = false;
         // Vastpakken (E / grip-knop aan de binnenkant van de controller) = lezen: groot in beeld, mama leest voor.
@@ -1566,7 +1571,7 @@ public class HomeTogetherGame : MonoBehaviour
         beam.enabled = false;
         yield return new WaitForSeconds(0.8f);
         StorySounds.Play("slam", P.street, 0.7f, false, null, 1.3f); // portier
-        StartCoroutine(Pulse(noteGlow, 0.2f, 1.0f, () => step.StartsWith("1") || step.StartsWith("2")));
+        StartCoroutine(FlashNote());
     }
 
     // 2. Het briefje: de keuken lokt (gloed, gezoem, magneetje). Kerstbal rolt naar de telefoon.
@@ -3607,6 +3612,24 @@ public class HomeTogetherGame : MonoBehaviour
         yield return Story.Walk(rob.transform, doorInside, speed, robAnim);
         yield return Story.Walk(rob.transform, doorOutside + doorOut * 10f, speed, robAnim);
         rob.SetActive(false);
+    }
+
+    /// <summary>The note blinks (light + paper) until Kevin picks it up, so players see they should grab it.</summary>
+    IEnumerator FlashNote()
+    {
+        var paperT = note != null ? note.transform.Find("Paper") : null;
+        var paper = paperT != null ? paperT.GetComponent<Renderer>() : null;
+        Color paperColor = paper != null ? paper.material.color : Color.white;
+        while (!noteRead && !noteReading && (step.StartsWith("1") || step.StartsWith("2") || step.StartsWith("3")))
+        {
+            float k = Mathf.PingPong(Time.time * 1.5f, 1f);
+            k *= k; // short bright flash, longer dim pause
+            if (noteGlow != null) noteGlow.intensity = Mathf.Lerp(0.1f, 2.5f, k);
+            if (paper != null) paper.material.color = Color.Lerp(paperColor, Color.white, k);
+            yield return null;
+        }
+        if (noteGlow != null) noteGlow.intensity = 0f;
+        if (paper != null) paper.material.color = paperColor;
     }
 
     IEnumerator Pulse(Light l, float min, float max, Func<bool> whileTrue)

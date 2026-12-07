@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -120,13 +121,14 @@ public class StreetTutorial : Tutorial
         bool started = step != Step.Idle;
         step = Step.Idle;
         if (narrator != null) narrator.Stop();
-        AllowWalking(true);
+        AllowWalking(false); // no walking before the big screen starts the game; looking and turning still work
         if (fade != null) Destroy(fade);
         Show(null, null);
         if (sign1 != null) { sign1.gameObject.SetActive(true); sign1.Show("", "", ""); } // de nieuwe code komt hier
         if (station2 != null) station2.SetActive(false);
         if (homeArrow != null) homeArrow.SetActive(false);
         if (handle != null) handle.ResetBox();
+        StopHandleGlow();
         if (door != null) { door.SwingTo(0f, 180f); door.Locked = true; }
         ShowGripHints(false);
         if (started) MovePlayerToStart();
@@ -162,6 +164,7 @@ public class StreetTutorial : Tutorial
         if (door != null) door.Locked = false;
         if (handle != null) handle.ResetBox(); // wijzen van ver tijdens het lopen telt niet
         ShowGripHints(true);
+        StartCoroutine(GlowHandle());
         yield return Say(6);
         yield return WaitFor(() => door == null || Mathf.Abs(door.OpenAngle) > doorOpenAngle);
         ShowGripHints(false);
@@ -399,6 +402,49 @@ public class StreetTutorial : Tutorial
         if (origin == null || transform.parent == null) return;
         origin.transform.SetPositionAndRotation(transform.parent.position, transform.parent.rotation);
         Physics.SyncTransforms();
+    }
+
+    [Tooltip("Colour the street-side door handle pulses in until the door is open")]
+    public Color handleGlowColor = new Color(1f, 0.8f, 0.2f);
+    Light glowLight;
+    Renderer[] glowParts;
+    Color[] glowColors;
+
+    // Door step: the handle you see from the street pulses (colour + small light), so players know to grab it.
+    // The inside knob (the ColorOnInteract one) is skipped: it is not visible from the street and keeps its own colours.
+    IEnumerator GlowHandle()
+    {
+        if (door == null) yield break;
+        StopHandleGlow();
+        glowParts = door.GetComponentsInChildren<Renderer>()
+            .Where(r => r.transform != door.transform && (handle == null || r.transform != handle.transform) && r.name.ToLower().Contains("handle"))
+            .ToArray();
+        glowColors = glowParts.Select(r => r.material.color).ToArray();
+        Vector3 at = glowParts.Length > 0 ? glowParts[0].bounds.center : (handle != null ? handle.transform.position : DoorCenter());
+        glowLight = new GameObject("Door handle glow").AddComponent<Light>();
+        glowLight.type = LightType.Point;
+        glowLight.color = handleGlowColor;
+        glowLight.range = 0.8f;
+        glowLight.transform.position = at + Flat(transform.parent.position - doorCenter).normalized * 0.15f;
+        while (step == Step.Door && door != null && Mathf.Abs(door.OpenAngle) <= doorOpenAngle)
+        {
+            float k = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
+            bool hover = handle != null && handle.IsHovered;
+            for (int i = 0; i < glowParts.Length; i++)
+                if (glowParts[i] != null) glowParts[i].material.color = hover ? handle.hoverColor : Color.Lerp(glowColors[i], handleGlowColor, k);
+            glowLight.intensity = hover ? 1.5f : Mathf.Lerp(0.2f, 1.5f, k);
+            yield return null;
+        }
+        StopHandleGlow();
+    }
+
+    void StopHandleGlow()
+    {
+        if (glowLight != null) Destroy(glowLight.gameObject);
+        if (glowParts != null)
+            for (int i = 0; i < glowParts.Length; i++)
+                if (glowParts[i] != null) glowParts[i].material.color = glowColors[i];
+        glowParts = null;
     }
 
     void ShowGripHints(bool on)
