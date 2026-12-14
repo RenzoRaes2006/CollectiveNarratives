@@ -33900,7 +33900,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 84
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &977248832
 Transform:
   m_ObjectHideFlags: 0
@@ -52002,6 +52002,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 923580779948198475, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 1757220546721961926, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
       propertyPath: m_LocalPosition.x
       value: -3.929
@@ -52013,6 +52017,22 @@ PrefabInstance:
     - target: {fileID: 2276588270860279332, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
       propertyPath: m_Name
       value: House
+      objectReference: {fileID: 0}
+    - target: {fileID: 2781560784378488096, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2995209075690996807, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 2995209075690996807, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 2995209075690996807, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: 2995209075690996819, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
       propertyPath: m_SizeDelta.x
@@ -52088,6 +52108,22 @@ PrefabInstance:
     - target: {fileID: 8183735771464758604, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
       propertyPath: m_LocalRotation.w
       value: -0.00000004371139
+      objectReference: {fileID: 0}
+    - target: {fileID: 9186678555232177247, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_StaticEditorFlags
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9186678556457118309, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_StaticEditorFlags
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9186678556559659978, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_StaticEditorFlags
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9186678556953412375, guid: e2fb44b542f1aac488f0cfbecbc6695d, type: 3}
+      propertyPath: m_StaticEditorFlags
+      value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects:
@@ -70193,7 +70229,7 @@ MonoBehaviour:
   minVoteSeconds: 5
   closetRadius: 0.75
   phoneVoteSeconds: 30
-  phoneMinVoteSeconds: 20
+  phoneMinVoteSeconds: 12
   fastVoteSeconds: 8
   togetherSeconds: 5
   startDelay: 2
@@ -70203,6 +70239,7 @@ MonoBehaviour:
   closetLean: 0.12
   dogWalkAfterSeconds: 5
   dogDoorDistance: 1.3
+  dogScratchDistance: 0.7
   lockedDoorParent: Door_2B (6)
   fuseKnobDrop: 0.05
   burglarInSpeed: 0.55
@@ -70273,47 +70310,58 @@ MonoBehaviour:
     text: <b>Police:</b> The burglar is gone and you are safe. You can come inside
       now.
   receiverEarHint: Hold the receiver to your ear
-  tipAfterSeconds: 30
-  tipRepeatSeconds: 60
+  tipAfterSeconds: 15
+  tipRepeatSeconds: 30
   tips:
   - step: 0
     sound: tip_0
     text: <b>Kevin:</b> The dog wants to go out. Maybe I should open the back door
       for him.
+    after: 0
   - step: 3 De telefoon (
     sound: tip_3a
     text: <b>Kevin:</b> Mom left me a note on the fridge. Maybe I should read it.
+    after: 8
   - step: 3 De telefoon rinkelt
     sound: tip_3b
     text: <b>Kevin:</b> Maybe I should answer the phone.
+    after: 0
   - step: 5
     sound: tip_5
     text: <b>Kevin:</b> The dog is back at the door. I should go and check on him.
+    after: 0
   - step: 7a
     sound: tip_7a
     text: <b>Kevin:</b> There's light in the electrical room. Maybe I can fix the
       power there.
+    after: 0
   - step: 7b
     sound: tip_7b
     text: <b>Kevin:</b> I need some light. I think the flashlight is in the kitchen.
+    after: 0
   - step: 8a
     sound: tip_8a
     text: <b>Kevin:</b> Someone is in the house! I have to hide in the closet.
+    after: 0
   - step: 8b
     sound: tip_8b
     text: <b>Kevin:</b> Someone is in the house! I have to get out through the window.
+    after: 0
   - step: 9b
     sound: tip_9b
     text: <b>Kevin:</b> Marley's lights are on. I should ring her doorbell.
+    after: 0
   - step: '10 Einde: cadeau'
     sound: tip_10
     text: <b>Kevin:</b> The tree lights are back on. Is something waiting for me
       by the tree?
+    after: 0
   gateWidth: 1.2
   robRouteStart: hedge_with_base (120)
   robRouteSpeed: 0.7
   phoneWindow: Window_1B (7)
   flashBeamIntensity: 7
+  doorLockedLine: <b>Kevin:</b> The door is locked.
   tensionVolume: 0.5
   closetPeekGap: 0.28
   closetDoorOpenAngle: 100
