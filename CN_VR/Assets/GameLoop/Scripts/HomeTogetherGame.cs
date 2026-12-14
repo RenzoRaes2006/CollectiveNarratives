@@ -735,8 +735,11 @@ public class HomeTogetherGame : MonoBehaviour
             if (b.size.y < 0.3f && b.min.y < floorY + 0.15f) continue;                 // plat op de vloer (kleed, tegel); een zitkussen telt wel (de tafel stond in de zetel, 14/12)
             if (b.size.x > 8f || b.size.z > 8f) continue;                              // hele vloeren/muren hebben er al een
             var box = go.AddComponent<BoxCollider>();
-            box.center = mf.sharedMesh.bounds.center;
-            box.size = mf.sharedMesh.bounds.size;
+            // Renderer bounds, not sharedMesh.bounds: with static batching sharedMesh is the combined mesh of the whole
+            // batch, and the box ended up tens of metres away from the wall (players walked through walls, 14/12).
+            box.center = go.transform.InverseTransformPoint(b.center);
+            var s = go.transform.InverseTransformVector(b.size);
+            box.size = new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
             added++;
         }
         Debug.Log($"[Home Together] {added} meubels kregen een collider (speler en inbreker lopen er niet meer doorheen).");
