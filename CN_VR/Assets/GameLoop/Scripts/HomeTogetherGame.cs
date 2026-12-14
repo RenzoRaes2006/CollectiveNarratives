@@ -87,6 +87,7 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
     [Header("Hond aan het begin")]
     [Tooltip("Na zoveel seconden loopt de hond in het begin vanzelf naar de achterdeur (en krabt tot Kevin de deur aanraakt).")] public float dogWalkAfterSeconds = 5f;
     [Tooltip("Zo ver (meter) van de achterdeur blijft de hond staan (niet met zijn kop door de deur).")] public float dogDoorDistance = 1.3f;
+    [Tooltip("Daarna stapt hij tot zo ver (meter) van de achterdeur om er met zijn rechtervoorpoot aan te krabben (krab-animatie). Te klein = kop door de deur, te groot = poot raakt de deur niet.")] public float dogScratchDistance = 0.7f;
 
     [Header("Playtest 30/11")]
     [Tooltip("Parent van de binnendeur die op slot blijft (rammelt en speelt 'doorlock' als Kevin hem probeert te openen).")]
@@ -1635,30 +1636,36 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
         if (dog == null || backDoor == null) yield break; // zonder hond of achterdeur geen opdracht
         // Voor de deur, ver genoeg zodat zijn kop niet door de dichte deur steekt (doorInside ligt 1 m van de deur).
         Vector3 spot = Floor(doorInside - doorOut * (dogDoorDistance - 1f), 0f);
-        // Kevin begint in de keuken, de hond ligt bij de kerstboom.
+        // Kevin begint in de keuken, de hond zit bij de kerstboom (zit-animatie).
         dog.SetActive(true);
         dog.transform.position = Floor(P.tree - Story.FlatDir(P.start, P.tree, P.forward) * 0.6f, 0f);
         Story.Face(dog.transform, P.start);
-        if (dogAnim != null) dogAnim.speed = 0f;
+        DogSitNow();
         // Na een paar seconden staat de hond hoe dan ook op en loopt hij (zichtbaar) naar de achterdeur.
         yield return WaitFor(() => false, dogWalkAfterSeconds);
-        yield return Story.Walk(dog.transform, spot, 1.6f, dogAnim, 0.2f);
+        yield return DogWalk(spot, 1.6f);
         Story.Face(dog.transform, doorOutside);
         yield return new WaitForSeconds(0.6f); // staat even stil voor de deur, dan pas het gekrab
+        // Nog een stapje tot tegen de deur, zodat zijn poot de deur raakt (rechtdoor, geen padzoeken).
+        Vector3 scratchSpot = Floor(doorInside - doorOut * (dogScratchDistance - 1f), 0f);
+        if (dogScratchDistance < dogDoorDistance) yield return DogWalk(scratchSpot, 0.8f, -1f);
+        Story.Face(dog.transform, doorOutside);
 
-        // Krabben aan de deur tot Kevin de deur aanraakt; pas dan zwaait de deur vanzelf open.
+        // Krabben aan de deur (krab-animatie met de rechtervoorpoot) tot Kevin de deur aanraakt; pas dan zwaait de deur vanzelf open.
         var scratch = StorySounds.Play("scratch", Floor(spot, 0.4f), 0.6f, true, dog.transform);
+        DogScratch(true);
         BeginWaitForBackDoorTouch();
         yield return WaitFor(BackDoorTouched);
         tipDoneFor = step;
         EndWaitForBackDoorTouch();
         StorySounds.Stop(scratch);
+        StartCoroutine(DogStopScratching());
         OpenBackDoor(120f);
         yield return WaitFor(() => Mathf.Abs(backDoor.OpenAngle) > Mathf.Abs(backDoorOutAngle) - 5f, 3f);
 
         // The dog runs out and on into the garden, away from the door, and never turns back to Kevin (playtest: players
         // thought they had to follow him). He disappears once Kevin can't see him.
-        yield return Story.Walk(dog.transform, Floor(doorOutside + doorOut * 1.5f, 0f), 3f, dogAnim, 0.2f);
+        yield return DogWalk(Floor(doorOutside + doorOut * 1.5f, 0f), 3f);
         StartCoroutine(DogRunsOff());
 
         // De hond is erdoor: de deur gaat pas dicht als Kevin binnen staat en uit de deuropening is, anders klemt
@@ -2189,6 +2196,7 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
         // Hond moet buiten blijven: de inbreker is er, dus geen gekrab maar vooral geblaf. Hond moet binnen: geblaf en gekrab tot hij binnen is.
         bool keepOut = vote.winner == "buiten";
         var scratch = keepOut ? null : StorySounds.Play("scratch", Floor(doorOutside, 0.4f), 0.4f, true);
+        if (!keepOut) DogScratch(true); // krab-animatie zolang hij binnen wil
         float barkEvery = keepOut ? 3f : 5f;
         float t0 = Time.time, nextBark = Time.time + (keepOut ? 2f : 6f);
         yield return WaitFor(() =>
@@ -2205,13 +2213,14 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
             // De deur zwaait vanzelf open, de hond komt (met padzoeken, door de deuropening) binnen, vlak langs Kevin,
             // en gaat naast de kast liggen. De deur gaat vanzelf weer dicht.
             StorySounds.Stop(scratch);
+            StartCoroutine(DogStopScratching());
             OpenBackDoor(120f);
             var wind = StorySounds.Play("wind", Floor(doorOutside, 1.2f), 0.8f, true);
             yield return new WaitForSeconds(0.8f);
             if (dog != null)
             {
                 // Tijdens het lopen staan zijn colliders uit (Story.Walk): hij mag rakelings langs (of door) Kevin.
-                yield return Story.Walk(dog.transform, Floor(doorInside - doorOut * 0.3f, 0f), 3f, dogAnim, 0.2f);
+                yield return DogWalk(Floor(doorInside - doorOut * 0.3f, 0f), 3f);
                 StartCoroutine(DogLiesDownByCloset());
             }
             dogInside = true;
@@ -2235,11 +2244,12 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
                 if (vote.winner == "") KevinDecides(vote, "buiten");
             }
             StorySounds.Stop(scratch);
+            StartCoroutine(DogStopScratching());
             yield return new WaitForSeconds(2.5f);
             yield return new WaitForSeconds(1.5f);
             if (dog != null)
             {
-                yield return Story.Walk(dog.transform, DogRunTarget(15f), 1.4f, dogAnim); // langzaam weg, niet door de haag
+                yield return DogWalk(DogRunTarget(15f), 1.4f); // langzaam weg, niet door de haag
                 yield return WaitFor(() => !DogSeen(), 6f);
                 dog.SetActive(false);
             }
@@ -2277,11 +2287,90 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
     {
         if (dog == null) yield break;
         Vector3 spot = DogRestSpot();
-        yield return Story.Walk(dog.transform, spot, 2.2f, dogAnim, 0.2f);
+        yield return DogWalk(spot, 2.2f);
         Story.Face(dog.transform, doorInside);
-        // Het model heeft alleen een loopanimatie ('dogwalk'): stilstaan = de animatie bevriezen.
-        if (dogAnim != null) dogAnim.speed = 0f;
-        Debug.Log($"[Home Together] De hond ligt naast de kast op {dog.transform.position}.");
+        DogSitDown(); // gaat zitten (zit-animatie) en blijft zitten tot hij weer moet lopen
+        Debug.Log($"[Home Together] De hond zit naast de kast op {dog.transform.position}.");
+    }
+
+    // ---- Hond: animaties uit dog.controller (dogwalk, dog_scratch, dog_sit, dog_sit_idle, dog_stand_up) ----
+    // Parameters: Scratch (bool), Sit en StandUp (triggers). Stilstaan zonder animatie = dogwalk bevriezen (speed 0),
+    // zoals voorheen. Zonder de extra states (Tools > Hond > Krab- en zit-animaties maken niet gedaan) valt alles terug
+    // op dat bevriezen.
+    bool dogWalking;
+
+    bool DogHasExtraAnims => dogAnim != null && dogAnim.isActiveAndEnabled && dogAnim.runtimeAnimatorController != null
+        && dogAnim.HasState(0, Animator.StringToHash("dog_sit_idle"));
+
+    bool DogInState(params string[] names)
+    {
+        if (dogAnim == null || !dogAnim.isActiveAndEnabled) return false;
+        var now = dogAnim.GetCurrentAnimatorStateInfo(0);
+        var next = dogAnim.IsInTransition(0) ? dogAnim.GetNextAnimatorStateInfo(0) : now;
+        foreach (var n in names) if (now.IsName(n) || next.IsName(n)) return true;
+        return false;
+    }
+
+    /// <summary>Krabben met de rechtervoorpoot aan (true) of uit (false).</summary>
+    void DogScratch(bool on)
+    {
+        if (!DogHasExtraAnims) return;
+        dogAnim.speed = 1f;
+        dogAnim.SetBool("Scratch", on);
+    }
+
+    /// <summary>Stopt het krabben en blijft dan stilstaan (bevroren dogwalk), tenzij hij intussen al loopt.</summary>
+    IEnumerator DogStopScratching()
+    {
+        if (!DogHasExtraAnims) yield break;
+        dogAnim.SetBool("Scratch", false);
+        yield return new WaitForSeconds(0.3f); // overgang terug naar dogwalk
+        if (!dogWalking && dogAnim != null && DogInState("dogwalk")) dogAnim.speed = 0f;
+    }
+
+    /// <summary>Zit meteen, zonder neerzit-beweging (bv. als hij er al zit wanneer het verhaal begint).</summary>
+    void DogSitNow()
+    {
+        if (!DogHasExtraAnims) { if (dogAnim != null) dogAnim.speed = 0f; return; }
+        dogAnim.speed = 1f;
+        dogAnim.SetBool("Scratch", false);
+        dogAnim.ResetTrigger("StandUp");
+        dogAnim.Play("dog_sit_idle", 0, 0f);
+    }
+
+    /// <summary>Gaat zitten (neerzit-animatie) en blijft dan zitten.</summary>
+    void DogSitDown()
+    {
+        if (!DogHasExtraAnims) { if (dogAnim != null) dogAnim.speed = 0f; return; }
+        dogAnim.speed = 1f;
+        dogAnim.SetBool("Scratch", false);
+        dogAnim.ResetTrigger("StandUp");
+        dogAnim.SetTrigger("Sit");
+    }
+
+    /// <summary>Staat op als hij zit (rechtstaan-animatie) en wacht tot hij weer in dogwalk is; stopt ook het krabben.</summary>
+    IEnumerator DogStandUp()
+    {
+        if (!DogHasExtraAnims) yield break;
+        dogAnim.ResetTrigger("Sit");
+        dogAnim.SetBool("Scratch", false);
+        if (!DogInState("dog_sit", "dog_sit_idle", "dog_stand_up")) yield break;
+        dogAnim.speed = 1f;
+        dogAnim.SetTrigger("StandUp");
+        float until = Time.time + 2.5f;
+        yield return null;
+        while (Time.time < until && dogAnim != null && !DogInState("dogwalk")) yield return null;
+        dogAnim.ResetTrigger("StandUp");
+    }
+
+    /// <summary>Story.Walk voor de hond: eerst rechtstaan / stoppen met krabben, zodat hij nooit zittend over de vloer schuift.</summary>
+    IEnumerator DogWalk(Vector3 target, float speed, float radius = 0.2f)
+    {
+        if (dog == null) yield break;
+        yield return DogStandUp();
+        dogWalking = true;
+        yield return Story.Walk(dog.transform, target, speed, dogAnim, radius);
+        dogWalking = false;
     }
 
     [Header("Inbreker voorbij het raam (stap 5)")]
@@ -3854,7 +3943,7 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
             if (dogInside && dog != null)
             {
                 for (int i = 0; i < 4; i++) { StorySounds.Play("bark", dog.transform.position + Vector3.up * 0.4f, 1f); yield return new WaitForSeconds(0.45f); }
-                StartCoroutine(Story.Walk(dog.transform, Floor(doorInside, 0f), 4f, dogAnim));
+                StartCoroutine(DogWalk(Floor(doorInside, 0f), 4f, 0.2f)); // staat eerst op als hij zat
             }
             else if (marleyKnows)
             {
