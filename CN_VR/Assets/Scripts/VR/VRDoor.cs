@@ -29,15 +29,16 @@ public class VRDoor : MonoBehaviour
     private float swingTarget;
     private float swingSpeed = 90f;
 
-    /// <summary>Op slot: de klinken reageren niet (gebruikt door de game loop).</summary>
+    /// <summary>Someone grabbed the handle of a locked door (the game loop lets Kevin say it is locked).</summary>
+    public static event System.Action<VRDoor> TriedLocked;
+
+    /// <summary>Op slot: de deur draait niet, maar de klinken blijven vast te pakken (dan komt TriedLocked).</summary>
     public bool Locked
     {
         get => locked;
         set
         {
             locked = value;
-            foreach (var h in handles)
-                if (h != null) h.enabled = !value;
             if (value)
             {
                 grabbingInteractor = null;
@@ -115,7 +116,7 @@ public class VRDoor : MonoBehaviour
 
     private void OnGrab(SelectEnterEventArgs args)
     {
-        if (locked) return;
+        if (locked) { TriedLocked?.Invoke(this); return; }
         swinging = false;
         grabbingInteractor = args.interactorObject;
         activeHandle = args.interactableObject as XRSimpleInteractable;
