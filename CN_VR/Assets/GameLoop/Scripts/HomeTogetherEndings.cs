@@ -73,7 +73,9 @@ public partial class HomeTogetherGame
         public Transform root, body, legL, legR, armL, armR;
         public bool moving, hug;
         public Transform look; // staat hij stil, dan draait hij hiernaartoe
-        public float phase;
+        public float phase, speed;
+        public Animator anim;   // echt model (Resources/HomeTogether/Characters): de animator loopt, de blokken zijn er niet
+        public FigurePose pose;
     }
 
     static readonly Color Skin = new Color(0.93f, 0.76f, 0.63f);
@@ -82,11 +84,31 @@ public partial class HomeTogetherGame
     /// Eenvoudig mens uit blokken (zonder colliders): benen, jas, armen, hoofd met haar of een pet. Vooruit = +Z,
     /// de voeten staan op de plek van 'root'.
     /// </summary>
-    Figure BuildPerson(string name, float height, Color coat, Color legs, Color hair, bool cap)
+    /// <param name="model">Naam van een prefab in Resources/HomeTogether/Characters (Mama, Papa, Agent). Bestaat die,
+    /// dan komt dat model (humanoid, met Idle/Walk/Run op 'Speed') in plaats van de blokken.</param>
+    Figure BuildPerson(string name, float height, Color coat, Color legs, Color hair, bool cap, string model = null)
     {
         var root = new GameObject(name).transform;
         root.SetParent(transform, false);
         var f = new Figure { root = root };
+        var prefab = string.IsNullOrEmpty(model) ? null : Resources.Load<GameObject>("HomeTogether/Characters/" + model);
+        if (prefab != null)
+        {
+            var inst = Instantiate(prefab, root, false);
+            inst.name = "Model";
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.identity;
+            f.anim = inst.GetComponent<Animator>();
+            // Op maat: het hoofdbot (onderkant schedel) komt op ongeveer 0,9 x de lengte. Zonder skelet: de hoogte van het model.
+            var headBone = f.anim != null && f.anim.isHuman ? f.anim.GetBoneTransform(HumanBodyBones.Head) : null;
+            float headY = headBone != null ? headBone.position.y - root.position.y : Story.Bounds(inst).size.y * 0.9f;
+            if (headY > 0.05f) inst.transform.localScale *= height * 0.9f / headY;
+            f.body = root;
+            f.pose = inst.AddComponent<FigurePose>();
+            f.pose.facing = root;
+            StartCoroutine(AnimateFigure(f));
+            return f;
+        }
         Transform Pivot(string n, Vector3 local, Transform parent)
         {
             var t = new GameObject(n).transform;
@@ -139,6 +161,19 @@ public partial class HomeTogetherGame
         while (f.root != null)
         {
             float dt = Time.deltaTime, k = Mathf.Clamp01(dt * 10f);
+            if (f.anim != null)
+            {
+                // Echt model: de animator mengt Idle / Walk / Run op de loopsnelheid; de open armen doet FigurePose.
+                if (f.anim.isActiveAndEnabled) f.anim.SetFloat("Speed", f.moving ? f.speed : 0f, 0.12f, dt);
+                if (f.pose != null) f.pose.hug = f.hug;
+                if (!f.moving && f.look != null)
+                {
+                    Vector3 to = Story.Flat(f.look.position - f.root.position);
+                    if (to.sqrMagnitude > 0.01f) f.root.rotation = Quaternion.Slerp(f.root.rotation, Quaternion.LookRotation(to), Mathf.Clamp01(dt * 5f));
+                }
+                yield return null;
+                continue;
+            }
             if (f.moving) f.phase += dt * 9f;
             float swing = f.moving ? Mathf.Sin(f.phase) * 32f : 0f;
             Turn(f.legL, swing, k);
@@ -177,6 +212,7 @@ public partial class HomeTogetherGame
             }
         }
         else path = new List<Vector3> { target };
+        f.speed = speed;
         f.moving = true;
         foreach (var point in path)
         {
@@ -304,8 +340,8 @@ public partial class HomeTogetherGame
         yield return new WaitForSeconds(0.35f);
         StorySounds.Play("slam", stop + Vector3.up, 0.7f, false, null, 0.8f);
 
-        var mum = BuildPerson("Mama", 1.68f, new Color(0.62f, 0.12f, 0.16f), new Color(0.16f, 0.17f, 0.24f), new Color(0.36f, 0.2f, 0.1f), false);
-        var dad = BuildPerson("Papa", 1.82f, new Color(0.14f, 0.28f, 0.22f), new Color(0.2f, 0.2f, 0.22f), new Color(0.18f, 0.13f, 0.09f), false);
+        var mum = BuildPerson("Mama", 1.68f, new Color(0.62f, 0.12f, 0.16f), new Color(0.16f, 0.17f, 0.24f), new Color(0.36f, 0.2f, 0.1f), false, "Mama");
+        var dad = BuildPerson("Papa", 1.82f, new Color(0.14f, 0.28f, 0.22f), new Color(0.2f, 0.2f, 0.22f), new Color(0.18f, 0.13f, 0.09f), false, "Papa");
         Vector3 across = Vector3.Cross(Vector3.up, doorOut);
         if (inside)
         {
@@ -374,6 +410,13 @@ public partial class HomeTogetherGame
             else yield return FigureGo(f, spot, Mathf.Max(3.2f, dist / 8f), false, true);
             if (!ok || Story.FlatDist(f.root.position, head.position) < 1.9f) break;
         }
+        // Kwam hij te dicht uit (het padzoeken koos de dichtstbijzijnde vrije plek), dan zet hij een stap terug.
+        if (Story.FlatDist(f.root.position, head.position) < 1f)
+        {
+            Vector3 away = Story.FlatDir(head.position, f.root.position, -f.root.forward);
+            Vector3 back = head.position + away * 1.15f;
+            yield return FigureGo(f, new Vector3(back.x, f.root.position.y, back.z), 1f, false, false);
+        }
         f.look = head;
         f.hug = Story.FlatDist(f.root.position, head.position) < 2.5f;
         Debug.Log($"[Home Together] {f.root.name} staat op {Story.FlatDist(f.root.position, head.position):0.0} m van Kevin{(f.hug ? " (armen open)" : "")}.");
@@ -405,11 +448,11 @@ public partial class HomeTogetherGame
         if (officerFigure != null) yield break;
         bool inside = KevinInside();
         var navy = new Color(0.07f, 0.1f, 0.22f);
-        var f = officerFigure = BuildPerson("Agent", 1.85f, navy, new Color(0.05f, 0.06f, 0.12f), navy, true);
+        var f = officerFigure = BuildPerson("Agent", 1.85f, navy, new Color(0.05f, 0.06f, 0.12f), navy, true, "Agent");
         // Zaklamp in zijn rechterhand: schijnt voor hem uit over de vloer of de sneeuw.
         var torch = Story.MakeLight("Zaklamp agent", f.root.position, LightType.Spot, new Color(1f, 0.97f, 0.88f), 5f, 9f, f.body);
         torch.spotAngle = 45f;
-        torch.transform.localPosition = new Vector3(0.3f, 0.15f, 0.25f);
+        torch.transform.localPosition = new Vector3(0.3f, f.anim != null ? 1.05f : 0.15f, 0.25f); // bij een model is 'body' de voeten
         torch.transform.localRotation = Quaternion.Euler(28f, 0f, 0f);
         seconds = Mathf.Max(1.5f, seconds);
         if (inside)
@@ -454,7 +497,7 @@ public partial class HomeTogetherGame
         rob.transform.position = start;
         Story.Face(rob.transform, at);
         var navy = new Color(0.07f, 0.1f, 0.22f);
-        var officer = BuildPerson("Agent bij de auto", 1.8f, navy, new Color(0.05f, 0.06f, 0.12f), navy, true);
+        var officer = BuildPerson("Agent bij de auto", 1.8f, navy, new Color(0.05f, 0.06f, 0.12f), navy, true, "Agent");
         Vector3 back = Story.FlatDir(at, start, cop.forward);
         officer.root.position = start + back * 0.9f;
         Story.Face(officer.root, at);
@@ -686,4 +729,41 @@ public partial class HomeTogetherGame
         else if (kb.digit0Key.wasPressedThisFrame) TestJumpToEnding("cadeau", true);
     }
 #endif
+}
+
+/// <summary>
+/// Open armen voor de modellen van de ouders: na de animatie (LateUpdate) draaien de bovenarmen naar voren en iets
+/// opzij, de onderarmen iets naar binnen. Werkt op elk humanoid skelet, want het rekent met de richting van de botten.
+/// </summary>
+public class FigurePose : MonoBehaviour
+{
+    public bool hug;
+    public Transform facing;
+    float weight;
+    Animator anim;
+
+    void Awake() => anim = GetComponent<Animator>();
+
+    void LateUpdate()
+    {
+        weight = Mathf.MoveTowards(weight, hug ? 1f : 0f, Time.deltaTime * 2.5f);
+        if (weight <= 0.001f || anim == null || !anim.isHuman) return;
+        Transform t = facing != null ? facing : transform;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            var upper = anim.GetBoneTransform(side < 0 ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+            var lower = anim.GetBoneTransform(side < 0 ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+            var hand = anim.GetBoneTransform(side < 0 ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+            if (upper == null || lower == null || hand == null) continue;
+            // Open armen: schuin opzij en iets omlaag, de onderarmen naar voren (niet recht vooruit als een slaapwandelaar).
+            Aim(upper, lower.position - upper.position, t.forward * 0.5f + t.right * side * 0.8f - t.up * 0.45f, weight);
+            Aim(lower, hand.position - lower.position, t.forward * 0.8f + t.right * side * 0.45f - t.up * 0.05f, weight * 0.8f);
+        }
+    }
+
+    static void Aim(Transform bone, Vector3 now, Vector3 want, float w)
+    {
+        if (now.sqrMagnitude < 1e-6f) return;
+        bone.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(now, want.normalized), w) * bone.rotation;
+    }
 }
