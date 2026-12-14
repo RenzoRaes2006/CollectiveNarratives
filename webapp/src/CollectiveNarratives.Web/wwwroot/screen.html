@@ -74,11 +74,6 @@
             <p class="count" id="together-count"></p>
             <div class="bar"><div class="together-fill" id="together-fill"></div></div>
           </div>
-          <div id="view-ending" class="ending-view overlay" hidden>
-            <p class="muted big-text" id="ending-number"></p>
-            <h1 id="ending-name"></h1>
-            <ul id="ending-choices"></ul>
-          </div>
         </div>
 
         <div class="side">
@@ -293,12 +288,11 @@
         $("game-viewers").textContent = s.viewers;
         plural(s.viewers, $("game-viewers-word"));
 
-        // Grote vlak: einde of samen-actie (over het spelerzicht heen), anders spelerzicht of titelbeeld
-        $("view-ending").hidden = !s.ending;
+        // Grote vlak: samen-actie (over het spelerzicht heen), anders spelerzicht of titelbeeld.
+        // Aan het einde geen overlay: het publiek ziet hetzelfde als de speler (zijn eindscherm met de keuzes).
         $("view-together").hidden = !!s.ending || !s.together.active;
         updateMainView();
-        if (s.ending) renderEnding(s);
-        else if (s.together.active) renderTogether(s.together);
+        if (!s.ending && s.together.active) renderTogether(s.together);
 
         // Stemming rechts
         $("vote-active").hidden = !s.active;
@@ -344,9 +338,11 @@
       }
 
       function updateMainView() {
-        const overlay = state && (state.ending || state.together.active);
-        $("view-video").hidden = !hasVideo();
-        $("view-title").hidden = !!overlay || hasVideo();
+        const overlay = state && !state.ending && state.together.active;
+        // Na het einde stopt het beeld: het laatste beeld (het eindscherm van de game) blijft staan.
+        const keepLast = !!(state && state.ending && hadVideo);
+        $("view-video").hidden = !hasVideo() && !keepLast;
+        $("view-title").hidden = !!overlay || hasVideo() || keepLast;
       }
 
       function showFrame(jpegBase64) {
@@ -626,17 +622,6 @@
         $("together-label").textContent = t.label;
         $("together-count").textContent = `${t.presses} of ${t.needed} pressed...`;
         $("together-fill").style.width = (t.presses / Math.max(1, t.needed)) * 100 + "%";
-      }
-
-      function renderEnding(s) {
-        $("ending-number").textContent = `Ending ${ENDING_ORDER.indexOf(s.ending) + 1} of 3`;
-        $("ending-name").textContent = ENDING_NAMES[s.ending];
-        $("ending-choices").innerHTML = "";
-        for (const r of s.history) {
-          const li = document.createElement("li");
-          li.textContent = r.winner ? winnerLabel(r) + (r.decidedBy === "kevin" ? " (Kevin decided)" : "") : "Kevin decided";
-          $("ending-choices").appendChild(li);
-        }
       }
 
       setInterval(() => {

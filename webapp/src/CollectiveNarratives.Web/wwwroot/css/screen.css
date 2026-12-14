@@ -405,11 +405,6 @@ body.screen {
   transition: width 0.2s;
 }
 
-.ending-view ul {
-  font-size: 1.6rem;
-  text-align: left;
-}
-
 /* Smal scherm (bv. even testen op een telefoon): alles onder elkaar. */
 @media (max-aspect-ratio: 1/1) {
   body.screen {
