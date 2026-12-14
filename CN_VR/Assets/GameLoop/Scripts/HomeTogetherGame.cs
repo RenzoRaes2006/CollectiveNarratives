@@ -26,7 +26,7 @@ using UnityEngine.InputSystem;
 /// Zonder VR-bril start automatisch de testbesturing (DesktopTestRig): WASD + muis, E = pakken, F = deur, H = hulp.
 /// </summary>
 [DisallowMultipleComponent]
-public class HomeTogetherGame : MonoBehaviour
+public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes staan in HomeTogetherEndings.cs
 {
     public const string GameScene = "demo_city_night";
 
@@ -569,6 +569,7 @@ public class HomeTogetherGame : MonoBehaviour
         }
         if (kb.nKey.wasPressedThisFrame) debugSkip = true;
         if (kb.jKey.wasPressedThisFrame) debugTogether = true;
+        if (Application.isEditor || DesktopTestRig.Active) TestEndingKeys(kb); // 7/8/9/0 = meteen naar een einde
 #endif
     }
 
@@ -3766,10 +3767,13 @@ public class HomeTogetherGame : MonoBehaviour
         if (hidden && ending == "cadeau")
         {
             bool robOut = false;
+            if (cinematicEndings) BeforeTheftInCloset();
             StartCoroutine(RunThen(RobTakesPresentWhileHidden(), () => robOut = true));
             yield return WaitFor(() => robOut, 90f);
             if (!robOut) Debug.LogWarning("[Home Together] Inbreker na 90 s nog niet buiten: het spel eindigt toch.");
             EndHiding();
+            // Extra (14/12, HomeTogetherEndings.cs): busje weg, kast open, lege plek onder de boom, ouders komen thuis.
+            if (cinematicEndings) { yield return AfterTheftInCloset(); yield return ParentsComeHome(); }
             yield return EndCredits();
             yield break;
         }
@@ -3786,6 +3790,8 @@ public class HomeTogetherGame : MonoBehaviour
         else if (ending == "weg") yield return EndingEscaped();
         else yield return EndingPresents();
 
+        // Extra (14/12, HomeTogetherEndings.cs): na elk einde komen de ouders thuis (en bij held nog wat meer).
+        if (cinematicEndings) yield return EndingExtras();
         yield return EndCredits();
     }
 
@@ -3830,6 +3836,7 @@ public class HomeTogetherGame : MonoBehaviour
         StorySounds.Play("creak", door + Vector3.up, 0.6f, false, null, 0.9f);
         for (float t = 0f; t < 1.5f; t += Time.deltaTime) { warm.intensity = Mathf.Lerp(0f, 7f, t / 1.5f); yield return null; }
         if (marleyDoor != null) Story.SetActive(marleyDoor, false); // de deur staat open: je kijkt haar warme gang in
+        if (cinematicEndings) StartCoroutine(MarleyStepsOut(marleySafeSubtitles, "marleysafe", false)); // extra: Marley zelf in de deuropening
         yield return new WaitForSeconds(1.5f);
 
         // Achter hem: rennende stappen, busdeur, motor, het busje rijdt weg met zijn koplampen.
@@ -3988,6 +3995,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         Vector3 from = Floor(P.street, 0f);
         Vector3 near = Floor(head.position + Story.FlatDir(head.position, from, P.forward) * 1.5f, 0f);
+        if (cinematicEndings) StartCoroutine(OfficerWalksUp(near, (urgent ? 10 : 8) * (urgent ? 0.3f : 0.45f))); // extra: de agent is ook te zien
         yield return Footsteps("snowstep", from, near, urgent ? 10 : 8, urgent ? 0.3f : 0.45f, 1f);
         // Rustig, niet te luid (Renzo 02/12): gewoon een stem van iemand die 1,5 m voor hem staat.
         var voice = StorySounds.Play("police", near + Vector3.up * 1.7f, 0.75f);

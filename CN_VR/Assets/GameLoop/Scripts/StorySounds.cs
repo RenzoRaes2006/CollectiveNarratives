@@ -86,7 +86,8 @@ public static class StorySounds
     public static bool IsVoice(string clipName)
     {
         string n = clipName.ToLowerInvariant();
-        return n.StartsWith("tip_") || n == "marley" || n == "voicemail" || n == "marleydoor" || n == "police" || n == "note" || n == "mum" || n == "whisper";
+        return n.StartsWith("tip_") || n == "marley" || n == "voicemail" || n == "marleydoor" || n == "police" || n == "note" || n == "mum" || n == "whisper"
+            || n.StartsWith("parents_") || n == "marleysafe" || n == "marleyhero" || n == "kevin_present"; // extra eindscènes (14/12)
     }
 
     public static void Stop(AudioSource s)
