@@ -36,34 +36,34 @@ public partial class HomeTogetherGame
 
     public CallSubtitles.Line[] parentsHeroSubtitles =
     {
-        new CallSubtitles.Line(0f, 2.6f, "<b>Mom:</b> Kevin! Oh, thank goodness!"),
-        new CallSubtitles.Line(2.6f, 6.4f, "<b>Dad:</b> The officer told us everything. You were so brave."),
-        new CallSubtitles.Line(6.4f, 9.6f, "<b>Mom:</b> We're home now. We're all home."),
+        new CallSubtitles.Line(0f, 4f, "<b>Mom:</b> Kevin! Oh, thank goodness!"),
+        new CallSubtitles.Line(4.1f, 8.7f, "<b>Dad:</b> The officer told us everything. You were so brave."),
+        new CallSubtitles.Line(8.8f, 12.6f, "<b>Mom:</b> We're home now. We're all home."),
     };
     public CallSubtitles.Line[] parentsEscapedSubtitles =
     {
-        new CallSubtitles.Line(0f, 2.6f, "<b>Mom:</b> Kevin! Oh, thank goodness!"),
-        new CallSubtitles.Line(2.6f, 6.4f, "<b>Dad:</b> Marley called us. You did exactly the right thing."),
-        new CallSubtitles.Line(6.4f, 9.6f, "<b>Mom:</b> We're home now. We're all home."),
+        new CallSubtitles.Line(0f, 4f, "<b>Mom:</b> Kevin! Oh, thank goodness!"),
+        new CallSubtitles.Line(4.1f, 8.2f, "<b>Dad:</b> Marley called us. You did exactly the right thing."),
+        new CallSubtitles.Line(8.3f, 12.1f, "<b>Mom:</b> We're home now. We're all home."),
     };
     public CallSubtitles.Line[] parentsPresentsSubtitles =
     {
-        new CallSubtitles.Line(0f, 2.6f, "<b>Mom:</b> Kevin! Oh, thank goodness!"),
-        new CallSubtitles.Line(2.6f, 5.6f, "<b>Dad:</b> The presents? Forget the presents."),
-        new CallSubtitles.Line(5.6f, 9.6f, "<b>Mom:</b> You're safe. That's the only gift we wanted."),
+        new CallSubtitles.Line(0f, 4f, "<b>Mom:</b> Kevin! Oh, thank goodness!"),
+        new CallSubtitles.Line(4.1f, 8.2f, "<b>Dad:</b> The presents? Forget the presents."),
+        new CallSubtitles.Line(8.3f, 12.6f, "<b>Mom:</b> You're safe. That's the only gift we wanted."),
     };
     public CallSubtitles.Line[] marleySafeSubtitles =
     {
-        new CallSubtitles.Line(0f, 3.4f, "<b>Marley:</b> Oh, you poor dear. Come here, you're safe with me."),
-        new CallSubtitles.Line(3.4f, 7.4f, "<b>Marley:</b> I've called the police, and your parents are on their way."),
+        new CallSubtitles.Line(0f, 3f, "<b>Marley:</b> Oh, you poor dear. Come here, you're safe with me."),
+        new CallSubtitles.Line(3f, 7.5f, "<b>Marley:</b> I've called the police, and your parents are on their way."),
     };
     public CallSubtitles.Line[] marleyHeroSubtitles =
     {
-        new CallSubtitles.Line(0f, 4f, "<b>Marley:</b> I saw everything from my window. What a brave boy!"),
+        new CallSubtitles.Line(0f, 4.6f, "<b>Marley:</b> I saw everything from my window. What a brave boy!"),
     };
     public CallSubtitles.Line[] kevinPresentSubtitles =
     {
-        new CallSubtitles.Line(0f, 4.2f, "<b>Kevin:</b> No... not that one. That's my present for Mom and Dad."),
+        new CallSubtitles.Line(0f, 4.3f, "<b>Kevin:</b> No... not that one. That's my present for Mom and Dad."),
     };
 
     // ---------- Poppetjes uit blokken (zoals de auto's van BuildCar) ----------

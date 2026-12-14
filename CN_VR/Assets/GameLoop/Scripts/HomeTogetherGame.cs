@@ -668,6 +668,7 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
 
         SetupEscapeWindow();
         SetupMarleyDoor();
+        SetupHedges();
 
         // Tuinraam: de delen in de buurt van de marker.
         var namedWin = Named(Names.gardenWindow, P.gardenWindow);
@@ -1726,6 +1727,100 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
         return hedges;
     }
 
+    [Header("Haag en tuinpoortje")]
+    [Tooltip("Breedte (m) van het poortje in de haag, waar de weg van de achterdeur naar Marley door de haag gaat.")]
+    public float gateWidth = 1.2f;
+
+    /// <summary>
+    /// The city pack's hedges have no collider, so players walked straight through them (playtest 14/12), mostly on the
+    /// way from the back door to Marley. Every hedge near the house gets a collider, and where that route crosses a hedge
+    /// the hedge has an opening (cut in the scene: hedge_with_base (119)/(120)) where a small gate goes, opened by its
+    /// handle (VRDoor, like the house doors).
+    /// </summary>
+    void SetupHedges()
+    {
+        var hedges = new List<Bounds>();
+        foreach (var r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            if (r.name.IndexOf("hedge", StringComparison.OrdinalIgnoreCase) >= 0 && Story.FlatDist(r.bounds.center, P.tree) < 40f) hedges.Add(r.bounds);
+
+        // The hedges are static batched: a BoxCollider on the hedge itself would get the size of the combined mesh.
+        // So each one gets its own collider object on its world bounds (the hedges stand straight in X/Z).
+        var root = new GameObject("Hagen (colliders)");
+        root.transform.SetParent(transform, false);
+        foreach (var b in hedges)
+        {
+            // shortcut: corner pieces are skipped (their square bounds would block the open inside of the corner);
+            // they stand outside the garden, give them a rotated collider if players ever reach them.
+            if (b.size.x > 2f && b.size.z > 2f) continue;
+            var go = new GameObject("Haag");
+            go.transform.SetParent(root.transform, false);
+            go.transform.position = b.center;
+            go.AddComponent<BoxCollider>().size = b.size;
+        }
+
+        // Where does the straight line back door -> Marley's door cross a hedge row? Each hedge is stretched by the gate
+        // width along its row, so the opening itself still counts as part of the row.
+        Vector3 from = doorOutside, to = MarleyDoorPos;
+        var ray = new Ray(new Vector3(from.x, 0f, from.z), Story.Flat(to - from).normalized);
+        float routeLen = Story.FlatDist(from, to), hit = float.MaxValue;
+        Bounds crossed = default;
+        foreach (var hb in hedges)
+        {
+            var b = hb;
+            bool row = b.size.x >= b.size.z; // a hedge row runs along its longest side
+            b.center = new Vector3(b.center.x, 0f, b.center.z);
+            b.size = new Vector3(b.size.x + (row ? gateWidth : 0f), 1f, b.size.z + (row ? 0f : gateWidth));
+            if (b.IntersectRay(ray, out float d) && d < routeLen && d < hit) { hit = d; crossed = hb; }
+        }
+        if (hit < float.MaxValue)
+        {
+            bool alongX = crossed.size.x >= crossed.size.z;
+            Vector3 c = ray.GetPoint(hit + (alongX ? crossed.extents.z : crossed.extents.x));
+            Vector3 at = alongX ? new Vector3(c.x, 0f, crossed.center.z) : new Vector3(crossed.center.x, 0f, c.z);
+            BuildGate(new Vector3(at.x, GroundY(at, KevinGroundY), at.z), alongX ? Vector3.right : Vector3.forward);
+            Debug.Log($"[Home Together] {hedges.Count} hagen dicht gemaakt, tuinpoortje op {at:F2}.");
+        }
+        else Debug.LogWarning($"[Home Together] {hedges.Count} hagen dicht gemaakt, maar geen haag tussen de achterdeur en Marley: geen tuinpoortje.");
+    }
+
+    /// <summary>A small wooden garden gate between two posts; it swings on its hinge when you pull or push the handle.</summary>
+    void BuildGate(Vector3 groundCenter, Vector3 along)
+    {
+        var wood = new Color(0.42f, 0.27f, 0.15f);
+        Vector3 across = Vector3.Cross(Vector3.up, along);
+        float half = gateWidth / 2f, h = 1.1f;
+        var root = new GameObject("Tuinpoortje");
+        root.transform.SetParent(transform, false);
+        root.transform.position = groundCenter;
+        root.transform.rotation = Quaternion.LookRotation(across);
+        Story.Block("Paal links", PrimitiveType.Cube, groundCenter - along * (half + 0.05f) + Vector3.up * 0.65f, new Vector3(0.1f, 1.3f, 0.1f), wood, root.transform);
+        Story.Block("Paal rechts", PrimitiveType.Cube, groundCenter + along * (half + 0.05f) + Vector3.up * 0.65f, new Vector3(0.1f, 1.3f, 0.1f), wood, root.transform);
+
+        // The leaf hangs on a hinge at the left post; VRDoor turns the hinge around its Y axis.
+        var hinge = new GameObject("Poortje (scharnier)");
+        hinge.transform.SetParent(root.transform, false);
+        hinge.transform.position = groundCenter - along * half;
+        hinge.transform.rotation = root.transform.rotation;
+        float w = gateWidth - 0.04f;
+        foreach (var (name, y, size) in new[] { ("Plank onder", 0.25f, new Vector3(w, 0.12f, 0.04f)), ("Plank boven", h - 0.1f, new Vector3(w, 0.12f, 0.04f)) })
+            Story.Block(name, PrimitiveType.Cube, Vector3.zero, size, wood, hinge.transform, false).transform.localPosition = new Vector3(-(0.02f + w / 2f), y, 0f);
+        for (int i = 0; i < 5; i++)
+            Story.Block("Lat " + i, PrimitiveType.Cube, Vector3.zero, new Vector3(0.12f, h - 0.1f, 0.03f), wood, hinge.transform, false)
+                .transform.localPosition = new Vector3(-(0.08f + i * (w - 0.12f) / 4f), h / 2f, 0.025f);
+        // One collider for the whole leaf: it stops the player like the hedge does.
+        var leaf = hinge.AddComponent<BoxCollider>();
+        leaf.center = new Vector3(-(0.02f + w / 2f), h / 2f, 0f);
+        leaf.size = new Vector3(w, h, 0.08f);
+        var rb = hinge.AddComponent<Rigidbody>(); rb.isKinematic = true; rb.useGravity = false;
+
+        var handle = Story.Block("Klink poortje", PrimitiveType.Cube, Vector3.zero, new Vector3(0.12f, 0.05f, 0.12f), new Color(0.15f, 0.15f, 0.15f), hinge.transform, false);
+        handle.transform.localPosition = new Vector3(-(w - 0.1f), h * 0.8f, 0f);
+        handle.transform.localRotation = Quaternion.identity;
+        handle.AddComponent<BoxCollider>().size = Vector3.one * 1.5f; // grab zone a bit bigger than the handle
+        var door = hinge.AddComponent<VRDoor>();
+        door.SetHandles(new[] { handle.AddComponent<XRSimpleInteractable>() });
+    }
+
 
     bool waitingForBackDoorTouch, backDoorTouched;
     readonly List<XRSimpleInteractable> backDoorHandles = new List<XRSimpleInteractable>();
@@ -1958,7 +2053,6 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
     IEnumerator Step1_HomeAlone()
     {
         step = "1 Alleen thuis";
-        StartCoroutine(FlashNote()); // the note blinks from the start of step 1 until Kevin reads it
         yield return WaitFor(() => false, 15f);
         Vector3 a = P.street - P.right * 20f, b = P.street;
         var engine = StorySounds.Play("engine", a, 0.9f, true);
@@ -1984,6 +2078,7 @@ public partial class HomeTogetherGame : MonoBehaviour // de extra eindscènes st
     {
         step = "2 Het briefje";
         if (noteGrab != null) noteGrab.enabled = true; // vanaf nu kan Kevin het briefje pakken
+        StartCoroutine(FlashNote()); // blink only once the note can be grabbed (after the van arrived), until Kevin reads it
         float next = Time.time + 20f;
         while (!InKitchen() && !Skip())
         {
