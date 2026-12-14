@@ -1554,7 +1554,11 @@ public class HomeTogetherGame : MonoBehaviour
     }
 
     [Header("Tips (Kevin talks to himself when he is stuck)")]
-    [Tooltip("Seconds in the same step before Kevin says his tip (once per step, never during a vote).")] public float tipAfterSeconds = 30f;
+    [Tooltip("Seconds in the same step before Kevin says his tip (never during a vote).")] public float tipAfterSeconds = 30f;
+    [Tooltip("Still stuck this many seconds after the tip: Kevin says it again.")] public float tipRepeatSeconds = 60f;
+
+    /// <summary>The story sets this to the current step once its task is done: no (more) tips for that step.</summary>
+    string tipDoneFor;
     public Tip[] tips =
     {
         new Tip("0", "tip_0", "<b>Kevin:</b> The dog wants to go out. Maybe I should open the back door for him."),
@@ -1570,21 +1574,22 @@ public class HomeTogetherGame : MonoBehaviour
     };
 
     /// <summary>
-    /// Is Kevin longer than tipAfterSeconds in the same step, he says one tip for that step (first person, recorded
-    /// voice + subtitle, also on the big screen). Never during a vote or while other subtitles are on.
+    /// Is Kevin longer than tipAfterSeconds in the same step, he says the tip for that step (first person, recorded
+    /// voice + subtitle, also on the big screen), and again every tipRepeatSeconds while he is still stuck.
+    /// Never during a vote, while other subtitles are on, or once the step's task is done (tipDoneFor): the dog tip
+    /// came after the dog was already inside (playtest 14/12).
     /// </summary>
     IEnumerator TipWatcher()
     {
         string current = null;
-        float since = 0f;
-        var given = new HashSet<string>();
+        float nextAt = 0f;
         while (step != "Einde")
         {
             // The clock stands still during a vote: right after a vote nobody has been stuck yet.
-            if (step != current || activeVote != null) { current = step; since = Time.time; }
-            if (Time.time - since > tipAfterSeconds && activeVote == null && !CallSubtitles.Busy && !given.Contains(step))
+            if (step != current || activeVote != null || tipDoneFor == step) { current = step; nextAt = Time.time + tipAfterSeconds; }
+            if (Time.time > nextAt && !CallSubtitles.Busy)
             {
-                given.Add(step);
+                nextAt = Time.time + tipRepeatSeconds;
                 Tip tip = null;
                 foreach (var t in tips) if (t != null && !string.IsNullOrEmpty(t.step) && step.StartsWith(t.step)) { tip = t; break; }
                 if (tip != null)
@@ -1644,6 +1649,7 @@ public class HomeTogetherGame : MonoBehaviour
         var scratch = StorySounds.Play("scratch", Floor(spot, 0.4f), 0.6f, true, dog.transform);
         BeginWaitForBackDoorTouch();
         yield return WaitFor(BackDoorTouched);
+        tipDoneFor = step;
         EndWaitForBackDoorTouch();
         StorySounds.Stop(scratch);
         OpenBackDoor(120f);
@@ -2034,6 +2040,7 @@ public class HomeTogetherGame : MonoBehaviour
         // Wachten tot Kevin het briefje pakt (E / grip). De gloed en het gezoem lokken hem. Na 60 s start de stemming toch.
         float giveUp = Time.time + 60f;
         yield return WaitFor(() => noteReading || noteRead || note == null || Time.time > giveUp);
+        tipDoneFor = step;
 
         // De stemming loopt zolang Kevin leest; klaar met lezen = stemming klaar (minstens minVoteSeconds).
         var vote = new VoteRun { id = "telefoon" };
@@ -2053,6 +2060,7 @@ public class HomeTogetherGame : MonoBehaviour
         {
             // Net voor Kevin de hoorn kan pakken stopt het rinkelen. Gefluister buiten bij de garage.
             yield return WaitFor(() => Near(P.phone, 1.2f));
+            tipDoneFor = step;
             StopRinging();
             yield return new WaitForSeconds(1.2f);
             CallSubtitles.Play(StorySounds.Play("whisper", doorOutside + Vector3.up * 1.6f, 0.9f), whisperSubtitles);
@@ -2068,7 +2076,7 @@ public class HomeTogetherGame : MonoBehaviour
             if (receiverGrab != null) receiverGrab.enabled = true;
             while (!Skip())
             {
-                if (PhonePicked()) { picked = true; StartCoroutine(RobPastPhoneWindow()); break; }
+                if (PhonePicked()) { picked = true; tipDoneFor = step; StartCoroutine(RobPastPhoneWindow()); break; }
                 if (Near(P.phone, 1.5f)) { if (atPhoneSince < 0f) atPhoneSince = Time.time; }
                 bool holding = receiverGrab != null && receiverGrab.isSelected;
                 if (vote.winner == "" && !holding && atPhoneSince > 0f && Time.time - atPhoneSince > 25f) break;
@@ -2189,6 +2197,7 @@ public class HomeTogetherGame : MonoBehaviour
             if (Time.time > nextBark) { StorySounds.Play("bark", Floor(doorOutside, 0.5f), 1f); nextBark = Time.time + barkEvery; }
             return Near(doorInside, 1.4f);
         });
+        tipDoneFor = step;
 
         if (vote.winner == "binnen")
         {
@@ -2594,6 +2603,7 @@ public class HomeTogetherGame : MonoBehaviour
             else if (flashOpen && FlashTaken()) chosen = "zaklamp";
             return chosen != "";
         });
+        tipDoneFor = step;
         if (chosen == "") chosen = cellarOpen ? "kelder" : "zaklamp"; // overgeslagen met N
         if (vote.winner == "") KevinDecides(vote, chosen);
         choices.Add("stroom=" + chosen);
@@ -2960,6 +2970,7 @@ public class HomeTogetherGame : MonoBehaviour
             return chosen != "";
         });
         robChasing = false;
+        tipDoneFor = step;
         windowHint = false;
         if (chosen == "raam")
         {
@@ -3723,6 +3734,7 @@ public class HomeTogetherGame : MonoBehaviour
         StartCoroutine(Follower());
         // Kevin is vrij buiten; bij Marley branden de lampen. Pas aan haar deur gaat het verhaal verder.
         yield return AtMarleysDoor();
+        tipDoneFor = step;
         yield return new WaitForSeconds(2f); // terwijl Marley eraan komt, gebeurt de rest (inbreker weg, enz.)
         yield return JointAction(done);
     }
@@ -3865,6 +3877,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         ending = strongSuccess ? "held" : escaped ? "weg" : "cadeau";
         step = "10 Einde: " + ending;
+        tipDoneFor = step; // the presents tip only once the tree lights are back on (EndingPresents)
         Debug.Log("[Home Together] Einde: " + ending + " (" + string.Join(", ", choices) + ")");
         // Het einde gaat pas naar de website als het zwarte eindscherm komt (EndCredits): anders toont het grote scherm
         // de keuzes al over Kevins beeld terwijl hij het einde nog speelt.
@@ -4074,6 +4087,7 @@ public class HomeTogetherGame : MonoBehaviour
         foreach (var t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
             if ((t.name.StartsWith("present", StringComparison.OrdinalIgnoreCase) || Array.IndexOf(Names.presents, t.name) >= 0) && !t.IsChildOf(transform)) t.gameObject.SetActive(false);
         foreach (var l in treeLights) if (l != null) l.enabled = true;
+        tipDoneFor = null;
         var tune = StorySounds.Play("jingle", P.tree, 0.6f, true);
         Vector3 spotPos = Floor(P.tree - Story.FlatDir(P.start, P.tree, P.forward) * 0.5f, 0f);
         parcel = Story.Block("Pakje", PrimitiveType.Cube, Floor(spotPos, 0.08f), Vector3.one * 0.16f, new Color(0.7f, 0.1f, 0.1f), transform);
@@ -4082,6 +4096,7 @@ public class HomeTogetherGame : MonoBehaviour
         spot.transform.rotation = Quaternion.LookRotation(Vector3.down);
         // Geen tekst in de wereld (Renzo, 30/11): wachten tot Kevin echt bij het pakje staat en ernaar kijkt.
         yield return WaitFor(() => Near(parcel.transform.position, 1.8f) && Looking(parcel.transform.position, 30f), 90f);
+        tipDoneFor = step;
         yield return new WaitForSeconds(3f);
         if (tune != null) tune.volume = 0.3f;
         yield return OfficerComes(false);
