@@ -35283,8 +35283,12 @@ PrefabInstance:
       value: 154
       objectReference: {fileID: 0}
     - target: {fileID: 6744948774040422585, guid: f0fa6751ecba8a44b87f542ef29ff46f, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.39500096
+      objectReference: {fileID: 0}
+    - target: {fileID: 6744948774040422585, guid: f0fa6751ecba8a44b87f542ef29ff46f, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -248.29
+      value: -246.47499
       objectReference: {fileID: 0}
     - target: {fileID: 6744948774040422585, guid: f0fa6751ecba8a44b87f542ef29ff46f, type: 3}
       propertyPath: m_LocalPosition.y
@@ -65170,8 +65174,12 @@ PrefabInstance:
       value: 154
       objectReference: {fileID: 0}
     - target: {fileID: 6744948774040422585, guid: f0fa6751ecba8a44b87f542ef29ff46f, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.5866663
+      objectReference: {fileID: 0}
+    - target: {fileID: 6744948774040422585, guid: f0fa6751ecba8a44b87f542ef29ff46f, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -249.38
+      value: -250.62
       objectReference: {fileID: 0}
     - target: {fileID: 6744948774040422585, guid: f0fa6751ecba8a44b87f542ef29ff46f, type: 3}
       propertyPath: m_LocalPosition.y
@@ -70114,6 +70122,53 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 78e3fb7cdd4eb104d812ae3e3311efd6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HomeTogetherGame
+  cinematicEndings: 1
+  emptySpotTimeout: 30
+  parentsHeroSubtitles:
+  - start: 0
+    end: 4
+    text: <b>Mom:</b> Kevin! Oh, thank goodness!
+  - start: 4.1
+    end: 8.7
+    text: <b>Dad:</b> The officer told us everything. You were so brave.
+  - start: 8.8
+    end: 12.6
+    text: <b>Mom:</b> We're home now. We're all home.
+  parentsEscapedSubtitles:
+  - start: 0
+    end: 4
+    text: <b>Mom:</b> Kevin! Oh, thank goodness!
+  - start: 4.1
+    end: 8.2
+    text: <b>Dad:</b> Marley called us. You did exactly the right thing.
+  - start: 8.3
+    end: 12.1
+    text: <b>Mom:</b> We're home now. We're all home.
+  parentsPresentsSubtitles:
+  - start: 0
+    end: 4
+    text: <b>Mom:</b> Kevin! Oh, thank goodness!
+  - start: 4.1
+    end: 8.2
+    text: <b>Dad:</b> The presents? Forget the presents.
+  - start: 8.3
+    end: 12.6
+    text: <b>Mom:</b> You're safe. That's the only gift we wanted.
+  marleySafeSubtitles:
+  - start: 0
+    end: 3
+    text: <b>Marley:</b> Oh, you poor dear. Come here, you're safe with me.
+  - start: 3
+    end: 7.5
+    text: <b>Marley:</b> I've called the police, and your parents are on their way.
+  marleyHeroSubtitles:
+  - start: 0
+    end: 4.6
+    text: <b>Marley:</b> I saw everything from my window. What a brave boy!
+  kevinPresentSubtitles:
+  - start: 0
+    end: 4.3
+    text: <b>Kevin:</b> No... not that one. That's my present for Mom and Dad.
   objects:
     tree: ChristmasTree (2)
     phone: Phone prefab
@@ -70219,6 +70274,7 @@ MonoBehaviour:
       now.
   receiverEarHint: Hold the receiver to your ear
   tipAfterSeconds: 30
+  tipRepeatSeconds: 60
   tips:
   - step: 0
     sound: tip_0
@@ -70253,6 +70309,7 @@ MonoBehaviour:
     sound: tip_10
     text: <b>Kevin:</b> The tree lights are back on. Is something waiting for me
       by the tree?
+  gateWidth: 1.2
   robRouteStart: hedge_with_base (120)
   robRouteSpeed: 0.7
   phoneWindow: Window_1B (7)
@@ -70269,6 +70326,8 @@ MonoBehaviour:
   marleyDoorTimeout: 90
   robToClosetSeconds: 5
   robTreeToDoorSeconds: 7
+  robChaseSpeed: 0.9
+  robChaseGap: 4
 --- !u!4 &2085431935
 Transform:
   m_ObjectHideFlags: 0
