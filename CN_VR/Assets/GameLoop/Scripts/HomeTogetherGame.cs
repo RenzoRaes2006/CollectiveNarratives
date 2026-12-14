@@ -731,11 +731,15 @@ public class HomeTogetherGame : MonoBehaviour
             if (n.Contains("glass") || n.Contains("window") || n.Contains("light") || n.Contains("lamp") || n.Contains("door") || n.Contains("handle") || n.Contains("pommel") || n.Contains("curtain")) continue;
             var b = r.bounds;
             if (b.min.y > floorY + 1.0f || b.max.y < floorY + 0.3f) continue;        // niet op lichaamshoogte
-            if (b.size.y < 0.3f || Mathf.Max(b.size.x, b.size.z) < 0.25f) continue;   // te klein of te plat (kleed, tegel)
+            if (Mathf.Max(b.size.x, b.size.z) < 0.25f) continue;                       // te klein
+            if (b.size.y < 0.3f && b.min.y < floorY + 0.15f) continue;                 // plat op de vloer (kleed, tegel); een zitkussen telt wel (de tafel stond in de zetel, 14/12)
             if (b.size.x > 8f || b.size.z > 8f) continue;                              // hele vloeren/muren hebben er al een
             var box = go.AddComponent<BoxCollider>();
-            box.center = mf.sharedMesh.bounds.center;
-            box.size = mf.sharedMesh.bounds.size;
+            // Renderer bounds, not sharedMesh.bounds: with static batching sharedMesh is the combined mesh of the whole
+            // batch, and the box ended up tens of metres away from the wall (players walked through walls, 14/12).
+            box.center = go.transform.InverseTransformPoint(b.center);
+            var s = go.transform.InverseTransformVector(b.size);
+            box.size = new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
             added++;
         }
         Debug.Log($"[Home Together] {added} meubels kregen een collider (speler en inbreker lopen er niet meer doorheen).");
@@ -1453,9 +1457,23 @@ public class HomeTogetherGame : MonoBehaviour
             body.mass = 0.5f;
             MakeDynamic(body);
             grab.selectExited.AddListener(_ => StartCoroutine(ClickIfOnTable(item)));
+            // Playtest 14/12: nobody saw you could do anything with these. A soft glow until you pick it up once.
+            var glow = Story.MakeLight("Gloed " + names[i], at + Vector3.up * 0.35f, LightType.Point, new Color(1f, 0.85f, 0.5f), 0.6f, 1.2f, item.transform);
+            grab.selectEntered.AddListener(_ => { if (glow != null) Destroy(glow.gameObject); });
             trapItems.Add(item);
         }
         Debug.Log($"[Home Together] Booby trap: table at {tableAt}, {trapItems.Count} things to grab.");
+        if (trapItems.Count > 0) StartCoroutine(TrapHint());
+    }
+
+    /// <summary>The first time Kevin stands next to one of the trap things (and nobody is talking), he thinks out loud once.</summary>
+    IEnumerator TrapHint()
+    {
+        yield return new WaitUntil(() => head != null && !CallSubtitles.Busy && trapItems.Exists(i => i != null && Near(i.transform.position, 1.5f)));
+        const string text = "<b>Kevin:</b> Paint, marbles, rope... I could build a trap with this stuff. Let's collect it on that little table.";
+        var voice = StorySounds.Play("tip_trap", head.position - head.up * 0.1f, 1f, false, head); // recorded like the tips (ElevenLabs, Kevin's voice)
+        if (voice != null) voice.spatialBlend = 0.3f; // Kevin's own voice: in your head
+        CallSubtitles.Play(voice, new[] { new CallSubtitles.Line(0f, voice != null ? voice.clip.length + 0.3f : 5f, text) });
     }
 
     GameObject MakeTrapItem(string name, Vector3 floorAt)
@@ -1514,7 +1532,9 @@ public class HomeTogetherGame : MonoBehaviour
                 bool far = true;
                 foreach (var v in avoid) if (Story.FlatDist(v, p) < 1.3f) { far = false; break; }
                 if (!far) continue;
-                if (Physics.CheckBox(p + Vector3.up * (size.y / 2f + 0.03f), size / 2f + new Vector3(0.15f, 0f, 0.15f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
+                // Square footprint: the table is turned toward the tree afterwards, any rotation must fit.
+                float half = Mathf.Max(size.x, size.z) / 2f + 0.15f;
+                if (Physics.CheckBox(p + Vector3.up * (size.y / 2f + 0.03f), new Vector3(half, size.y / 2f, half), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
                 return true;
             }
         spot = near;
@@ -1534,7 +1554,11 @@ public class HomeTogetherGame : MonoBehaviour
     }
 
     [Header("Tips (Kevin talks to himself when he is stuck)")]
-    [Tooltip("Seconds in the same step before Kevin says his tip (once per step, never during a vote).")] public float tipAfterSeconds = 30f;
+    [Tooltip("Seconds in the same step before Kevin says his tip (never during a vote).")] public float tipAfterSeconds = 30f;
+    [Tooltip("Still stuck this many seconds after the tip: Kevin says it again.")] public float tipRepeatSeconds = 60f;
+
+    /// <summary>The story sets this to the current step once its task is done: no (more) tips for that step.</summary>
+    string tipDoneFor;
     public Tip[] tips =
     {
         new Tip("0", "tip_0", "<b>Kevin:</b> The dog wants to go out. Maybe I should open the back door for him."),
@@ -1550,21 +1574,22 @@ public class HomeTogetherGame : MonoBehaviour
     };
 
     /// <summary>
-    /// Is Kevin longer than tipAfterSeconds in the same step, he says one tip for that step (first person, recorded
-    /// voice + subtitle, also on the big screen). Never during a vote or while other subtitles are on.
+    /// Is Kevin longer than tipAfterSeconds in the same step, he says the tip for that step (first person, recorded
+    /// voice + subtitle, also on the big screen), and again every tipRepeatSeconds while he is still stuck.
+    /// Never during a vote, while other subtitles are on, or once the step's task is done (tipDoneFor): the dog tip
+    /// came after the dog was already inside (playtest 14/12).
     /// </summary>
     IEnumerator TipWatcher()
     {
         string current = null;
-        float since = 0f;
-        var given = new HashSet<string>();
+        float nextAt = 0f;
         while (step != "Einde")
         {
             // The clock stands still during a vote: right after a vote nobody has been stuck yet.
-            if (step != current || activeVote != null) { current = step; since = Time.time; }
-            if (Time.time - since > tipAfterSeconds && activeVote == null && !CallSubtitles.Busy && !given.Contains(step))
+            if (step != current || activeVote != null || tipDoneFor == step) { current = step; nextAt = Time.time + tipAfterSeconds; }
+            if (Time.time > nextAt && !CallSubtitles.Busy)
             {
-                given.Add(step);
+                nextAt = Time.time + tipRepeatSeconds;
                 Tip tip = null;
                 foreach (var t in tips) if (t != null && !string.IsNullOrEmpty(t.step) && step.StartsWith(t.step)) { tip = t; break; }
                 if (tip != null)
@@ -1624,6 +1649,7 @@ public class HomeTogetherGame : MonoBehaviour
         var scratch = StorySounds.Play("scratch", Floor(spot, 0.4f), 0.6f, true, dog.transform);
         BeginWaitForBackDoorTouch();
         yield return WaitFor(BackDoorTouched);
+        tipDoneFor = step;
         EndWaitForBackDoorTouch();
         StorySounds.Stop(scratch);
         OpenBackDoor(120f);
@@ -1644,21 +1670,59 @@ public class HomeTogetherGame : MonoBehaviour
 
     IEnumerator DogRunsOff()
     {
-        Vector3 side = Vector3.Cross(Vector3.up, doorOut);
-        var run = StartCoroutine(Story.Walk(dog.transform, Floor(doorOutside + doorOut * 14f + side * 5f, 0f), 4f, dogAnim, 0.2f));
+        var run = StartCoroutine(Story.Walk(dog.transform, DogRunTarget(14f), 4f, dogAnim, 0.2f));
         // Gone as soon as Kevin can't see him (out of view, behind a wall or the closed door); step 5 needs him again.
-        var noHedges = new List<Bounds>();
-        while (dog.activeSelf && (step.StartsWith("0") || step.StartsWith("1")))
-        {
-            Vector3 d = dog.transform.position + Vector3.up * 0.4f;
-            bool seen = head != null && Looking(d, 55f) && Vector3.Distance(head.position, d) < 25f && !BlockedView(head.position, d, noHedges);
-            if (!seen) break;
-            yield return null;
-        }
+        while (dog.activeSelf && (step.StartsWith("0") || step.StartsWith("1")) && DogSeen()) yield return null;
         StopCoroutine(run);
         foreach (var c in dog.GetComponentsInChildren<Collider>(true)) if (!c.isTrigger) c.enabled = true; // Walk turned them off
         if (dogAnim != null) dogAnim.speed = 0f;
         if (step.StartsWith("0") || step.StartsWith("1")) dog.SetActive(false);
+    }
+
+    bool DogSeen()
+    {
+        Vector3 d = dog.transform.position + Vector3.up * 0.4f;
+        return head != null && Looking(d, 55f) && Vector3.Distance(head.position, d) < 25f && !BlockedView(head.position, d, new List<Bounds>());
+    }
+
+    /// <summary>
+    /// Where the dog runs to in the garden: the direction (roughly away from the back door) with the longest free run,
+    /// stopping 1 m before a hedge. Hedges have no collider, so the path search walked him straight through (playtest 14/12).
+    /// </summary>
+    Vector3 DogRunTarget(float max)
+    {
+        Vector3 from = Floor(doorOutside + doorOut * 1.5f, 0.4f);
+        var hedges = HedgesNear(from, max + 5f);
+        Vector3 side = Vector3.Cross(Vector3.up, doorOut);
+        Vector3 best = from;
+        float bestReach = -1f;
+        foreach (float k in new[] { 0.35f, -0.35f, 0f, 0.8f, -0.8f })
+        {
+            var ray = new Ray(from, (doorOut + side * k).normalized);
+            float reach = max;
+            foreach (var h in hedges)
+            {
+                var b = h;
+                b.Expand(2f); // 1 m on each side
+                if (b.IntersectRay(ray, out float d)) reach = Mathf.Min(reach, d);
+            }
+            if (reach > bestReach) { bestReach = reach; best = ray.GetPoint(reach); }
+        }
+        return Floor(best, 0f);
+    }
+
+    /// <summary>The bounds of hedges and bushes within 'reach' of 'center' (the city pack's hedges have no collider).</summary>
+    static List<Bounds> HedgesNear(Vector3 center, float reach)
+    {
+        var hedges = new List<Bounds>();
+        foreach (var r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        {
+            string n = r.name;
+            if (n.IndexOf("hedge", StringComparison.OrdinalIgnoreCase) < 0 && n.IndexOf("bush", StringComparison.OrdinalIgnoreCase) < 0) continue;
+            if (Story.FlatDist(r.bounds.center, center) > reach) continue;
+            hedges.Add(r.bounds);
+        }
+        return hedges;
     }
 
 
@@ -1832,16 +1896,8 @@ public class HomeTogetherGame : MonoBehaviour
     {
         if (head == null) return 0f;
         // De hagen uit het stadspakket hebben geen collider: die tellen we via hun mesh-grenzen mee.
-        var hedges = new List<Bounds>();
         Vector3 mid = Vector3.Lerp(from, to, 0.5f);
-        float reach = Vector3.Distance(head.position, mid) + Vector3.Distance(from, to);
-        foreach (var r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
-        {
-            string n = r.name;
-            if (n.IndexOf("hedge", StringComparison.OrdinalIgnoreCase) < 0 && n.IndexOf("bush", StringComparison.OrdinalIgnoreCase) < 0) continue;
-            if (Story.FlatDist(r.bounds.center, head.position) > reach) continue;
-            hedges.Add(r.bounds);
-        }
+        var hedges = HedgesNear(head.position, Vector3.Distance(head.position, mid) + Vector3.Distance(from, to));
         const int samples = 9;
         for (float lift = 0f; lift <= 2.5f; lift += 0.25f)
         {
@@ -1984,6 +2040,7 @@ public class HomeTogetherGame : MonoBehaviour
         // Wachten tot Kevin het briefje pakt (E / grip). De gloed en het gezoem lokken hem. Na 60 s start de stemming toch.
         float giveUp = Time.time + 60f;
         yield return WaitFor(() => noteReading || noteRead || note == null || Time.time > giveUp);
+        tipDoneFor = step;
 
         // De stemming loopt zolang Kevin leest; klaar met lezen = stemming klaar (minstens minVoteSeconds).
         var vote = new VoteRun { id = "telefoon" };
@@ -2003,6 +2060,7 @@ public class HomeTogetherGame : MonoBehaviour
         {
             // Net voor Kevin de hoorn kan pakken stopt het rinkelen. Gefluister buiten bij de garage.
             yield return WaitFor(() => Near(P.phone, 1.2f));
+            tipDoneFor = step;
             StopRinging();
             yield return new WaitForSeconds(1.2f);
             CallSubtitles.Play(StorySounds.Play("whisper", doorOutside + Vector3.up * 1.6f, 0.9f), whisperSubtitles);
@@ -2018,7 +2076,7 @@ public class HomeTogetherGame : MonoBehaviour
             if (receiverGrab != null) receiverGrab.enabled = true;
             while (!Skip())
             {
-                if (PhonePicked()) { picked = true; StartCoroutine(RobPastPhoneWindow()); break; }
+                if (PhonePicked()) { picked = true; tipDoneFor = step; StartCoroutine(RobPastPhoneWindow()); break; }
                 if (Near(P.phone, 1.5f)) { if (atPhoneSince < 0f) atPhoneSince = Time.time; }
                 bool holding = receiverGrab != null && receiverGrab.isSelected;
                 if (vote.winner == "" && !holding && atPhoneSince > 0f && Time.time - atPhoneSince > 25f) break;
@@ -2139,6 +2197,7 @@ public class HomeTogetherGame : MonoBehaviour
             if (Time.time > nextBark) { StorySounds.Play("bark", Floor(doorOutside, 0.5f), 1f); nextBark = Time.time + barkEvery; }
             return Near(doorInside, 1.4f);
         });
+        tipDoneFor = step;
 
         if (vote.winner == "binnen")
         {
@@ -2179,8 +2238,8 @@ public class HomeTogetherGame : MonoBehaviour
             yield return new WaitForSeconds(1.5f);
             if (dog != null)
             {
-                Vector3 away = doorOutside + doorOut * 15f + Vector3.Cross(Vector3.up, doorOut) * 6f;
-                yield return Story.Walk(dog.transform, away, 1.4f, dogAnim); // langzaam weg
+                yield return Story.Walk(dog.transform, DogRunTarget(15f), 1.4f, dogAnim); // langzaam weg, niet door de haag
+                yield return WaitFor(() => !DogSeen(), 6f);
                 dog.SetActive(false);
             }
             if (dogLamp != null) { Destroy(dogLamp.gameObject); dogLamp = null; }
@@ -2544,6 +2603,7 @@ public class HomeTogetherGame : MonoBehaviour
             else if (flashOpen && FlashTaken()) chosen = "zaklamp";
             return chosen != "";
         });
+        tipDoneFor = step;
         if (chosen == "") chosen = cellarOpen ? "kelder" : "zaklamp"; // overgeslagen met N
         if (vote.winner == "") KevinDecides(vote, chosen);
         choices.Add("stroom=" + chosen);
@@ -2894,6 +2954,9 @@ public class HomeTogetherGame : MonoBehaviour
             windowHint = true; StartCoroutine(WindowHint());
         }
 
+        StopRobWalk();
+        robChasing = true;
+        StartCoroutine(RobChases());
         string chosen = "";
         float nextLure = Time.time + 6f;
         yield return WaitFor(() =>
@@ -2906,6 +2969,8 @@ public class HomeTogetherGame : MonoBehaviour
             else if (windowOpen && Dwell("raam", Near(P.gardenWindow, windowClimbDistance) && Looking(P.gardenWindow, 30f), 0.5f)) { escapeTouched = true; chosen = "raam"; }
             return chosen != "";
         });
+        robChasing = false;
+        tipDoneFor = step;
         windowHint = false;
         if (chosen == "raam")
         {
@@ -3669,8 +3734,63 @@ public class HomeTogetherGame : MonoBehaviour
         StartCoroutine(Follower());
         // Kevin is vrij buiten; bij Marley branden de lampen. Pas aan haar deur gaat het verhaal verder.
         yield return AtMarleysDoor();
+        tipDoneFor = step;
         yield return new WaitForSeconds(2f); // terwijl Marley eraan komt, gebeurt de rest (inbreker weg, enz.)
         yield return JointAction(done);
+    }
+
+    [Header("Inbreker achter Kevin aan (8, binnen)")]
+    [Tooltip("Speed (m/s) of the burglar coming after Kevin in the house. Slower than walking: Kevin can always get away.")] public float robChaseSpeed = 0.9f;
+    [Tooltip("The burglar stops this far (m) behind Kevin: pressure, never caught.")] public float robChaseGap = 4f;
+
+    bool robChasing;
+
+    /// <summary>
+    /// Playtest 14/12: the burglar did too little. Once the vote is over he slowly comes after Kevin through the house
+    /// with his torch, until Kevin is in the closet or out of the window (never outside). First a route to where Kevin
+    /// is now, then along Kevin's own trail (walkable, no walls). He stops 'robChaseGap' behind Kevin: never caught.
+    /// </summary>
+    IEnumerator RobChases()
+    {
+        if (rob == null || head == null || !rob.activeSelf) yield break;
+        List<Vector3> trail = null;
+        foreach (float r in new[] { 0.25f, 0.15f, 0.08f })
+            if ((trail = Story.FindPath(rob.transform, rob.transform.position, Floor(head.position, 0f), r)) != null) break;
+        if (trail == null) { Debug.LogWarning("[Home Together] Inbreker: geen route naar Kevin, hij volgt niet."); yield break; }
+        trail.Insert(0, rob.transform.position);
+        if (robTorch == null && !lightsOn) // only in the dark, like when he comes in
+        {
+            robTorch = Story.MakeLight("Zaklamp inbreker", rob.transform.position + Vector3.up * 1.5f, LightType.Spot, Color.white, 6f, 15f, rob.transform);
+            robTorch.spotAngle = 35f;
+        }
+        if (robTorch != null) robTorch.enabled = true;
+        if (robAnim != null) robAnim.applyRootMotion = false;
+        int next = 1;
+        while (robChasing && rob.activeSelf && head != null)
+        {
+            RecordTrail(trail);
+            Vector3 kevin = Floor(head.position, 0f);
+            bool walk = next < trail.Count && Story.FlatDist(rob.transform.position, kevin) > robChaseGap;
+            if (walk)
+            {
+                Vector3 p = trail[next];
+                Vector3 dir = Story.Flat(p - rob.transform.position);
+                if (dir.sqrMagnitude > 0.0001f) rob.transform.rotation = Quaternion.Slerp(rob.transform.rotation, Quaternion.LookRotation(dir), Time.deltaTime * 6f);
+                rob.transform.position = Vector3.MoveTowards(rob.transform.position, p, robChaseSpeed * Time.deltaTime);
+                if ((rob.transform.position - p).sqrMagnitude < 0.01f) next++;
+            }
+            else Story.Face(rob.transform, kevin);
+            if (robAnim != null) robAnim.speed = walk ? 1f : 0f;
+            if (robTorch != null) robTorch.transform.rotation = Quaternion.Slerp(robTorch.transform.rotation, Quaternion.LookRotation(head.position - robTorch.transform.position), Time.deltaTime * 3f);
+            yield return null;
+        }
+        // No cleanup here: step 9a/9b already took over the burglar (walk, animation) by now.
+    }
+
+    void RecordTrail(List<Vector3> trail)
+    {
+        Vector3 at = Floor(head.position, 0f);
+        if (Story.FlatDist(at, trail[trail.Count - 1]) > 0.5f) trail.Add(at);
     }
 
     /// <summary>
@@ -3757,6 +3877,7 @@ public class HomeTogetherGame : MonoBehaviour
     {
         ending = strongSuccess ? "held" : escaped ? "weg" : "cadeau";
         step = "10 Einde: " + ending;
+        tipDoneFor = step; // the presents tip only once the tree lights are back on (EndingPresents)
         Debug.Log("[Home Together] Einde: " + ending + " (" + string.Join(", ", choices) + ")");
         // Het einde gaat pas naar de website als het zwarte eindscherm komt (EndCredits): anders toont het grote scherm
         // de keuzes al over Kevins beeld terwijl hij het einde nog speelt.
@@ -3966,6 +4087,7 @@ public class HomeTogetherGame : MonoBehaviour
         foreach (var t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
             if ((t.name.StartsWith("present", StringComparison.OrdinalIgnoreCase) || Array.IndexOf(Names.presents, t.name) >= 0) && !t.IsChildOf(transform)) t.gameObject.SetActive(false);
         foreach (var l in treeLights) if (l != null) l.enabled = true;
+        tipDoneFor = null;
         var tune = StorySounds.Play("jingle", P.tree, 0.6f, true);
         Vector3 spotPos = Floor(P.tree - Story.FlatDir(P.start, P.tree, P.forward) * 0.5f, 0f);
         parcel = Story.Block("Pakje", PrimitiveType.Cube, Floor(spotPos, 0.08f), Vector3.one * 0.16f, new Color(0.7f, 0.1f, 0.1f), transform);
@@ -3974,6 +4096,7 @@ public class HomeTogetherGame : MonoBehaviour
         spot.transform.rotation = Quaternion.LookRotation(Vector3.down);
         // Geen tekst in de wereld (Renzo, 30/11): wachten tot Kevin echt bij het pakje staat en ernaar kijkt.
         yield return WaitFor(() => Near(parcel.transform.position, 1.8f) && Looking(parcel.transform.position, 30f), 90f);
+        tipDoneFor = step;
         yield return new WaitForSeconds(3f);
         if (tune != null) tune.volume = 0.3f;
         yield return OfficerComes(false);
